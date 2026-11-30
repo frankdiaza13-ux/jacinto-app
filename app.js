@@ -2,7 +2,7 @@
    El token de GitHub queda solo en este teléfono (localStorage). */
 (function () {
 'use strict';
-const N = window.JacintoNucleo, VERSION = '2.0.0';
+const N = window.JacintoNucleo, VERSION = '2.0.1';
 // El ID de la hoja NO va en el código (el repo de la app es público y la hoja tiene los picks del VIP):
 // se pega una vez en Ajustes (link completo o solo el ID) o se abre la app con #hoja=<ID>; queda solo en el teléfono.
 const DEF = { owner: 'frankdiaza13-ux', repo: 'jacinto-bot', workflow: 'jacinto_cron.yml', branch: 'main', sheetId: '',

@@ -211,11 +211,22 @@ const pctTxt = (s) => { const n = numDe(s); return pct(n, true, n !== null && Ma
 /** motivo del bot -> {nivel: ok|info|alerta|veto, corto, largo}. m = mercado (pronostico, ev, contexto). */
 function explicarMotivo(motivo, m) {
   const t = String(motivo || '').trim(), c = (m && m.contexto) || {}, pron = (m && m.pronostico) || '';
-  const props = /c[oó]rner|tarjeta/i.test(pron);
+  const props = /c[oó]rner|tarjeta/i.test(pron), tarj = /tarjeta/i.test(pron);
   let x;
   if ((x = t.match(/^EV\s*([+\-−]?[\d.,]+)%\s*(?:>=|≥)\s*([+\-−]?[\d.,]+)%/))) {
     return { nivel: 'ok', corto: `Tiene valor (EV ${pctTxt(x[1])})`,
-      largo: `Betano paga más de lo justo según la probabilidad real de Pinnacle: EV ${pctTxt(x[1])}, y Jacinto pide ${pctTxt(x[2])} o más${props ? ' en córners y tarjetas' : ''}.` };
+      largo: tarj
+        ? `Betano paga más de lo justo según el modelo de tarjetas v7 (Pinnacle corregido por el árbitro del partido): EV ${pctTxt(x[1])}, y en tarjetas Jacinto pide ${pctTxt(x[2])} o más.`
+        : `Betano paga más de lo justo según la probabilidad real de Pinnacle: EV ${pctTxt(x[1])}, y Jacinto pide ${pctTxt(x[2])} o más${props ? ' en córners y tarjetas' : ''}.` };
+  }
+  if ((x = t.match(/^v7:\s*(.+)$/i))) {     // v7 (30-11): tarjetas que no se pueden calcular con el modelo del árbitro
+    const r = x[1];
+    if (/[aá]rbitro/i.test(r)) return { nivel: 'info', corto: 'Tarjetas: falta el dato del árbitro',
+      largo: 'En tarjetas Jacinto solo apuesta si conoce cuántas tarjetas saca el árbitro por partido. La ficha de este partido no lo trajo, así que no se arriesga.' };
+    if (/liga/i.test(r)) return { nivel: 'info', corto: 'Tarjetas: liga sin datos',
+      largo: 'Para esta liga Jacinto todavía no tiene un promedio de tarjetas confiable para comparar al árbitro, así que no apuesta tarjetas aquí.' };
+    return { nivel: 'info', corto: 'Tarjetas: sin línea de Pinnacle',
+      largo: 'Pinnacle no ofrece líneas de tarjetas en este partido, así que el modelo no puede calcular la probabilidad.' };
   }
   if ((x = t.match(/^VETO\s+(\w+)/))) {
     const v = (Array.isArray(c.vetos) ? c.vetos : []).filter((z) => Array.isArray(z) && normTxt(z[0]) === normTxt(pron))[0];
@@ -234,7 +245,7 @@ function explicarMotivo(motivo, m) {
     const cv = num(c.cuota_valor);
     return { nivel: 'info', corto: `Le falta valor (EV ${pctTxt(x[1])}, pide ${pctTxt(x[2])})`,
       largo: `Betano paga poco para lo probable que es. Jacinto pide al menos ${pctTxt(x[2])} de ventaja` +
-        `${props ? ' en córners y tarjetas, donde Pinnacle es menos preciso' : ''}.` +
+        `${tarj ? ' en tarjetas (con el modelo que corrige a Pinnacle según el árbitro)' : props ? ' en córners, donde Pinnacle es menos preciso' : ''}.` +
         (cv && cv > 1 ? ` Con cuota ${cuota(cv)} o más sí tendría valor.` : '') };
   }
   if ((x = t.match(/^cuota\s*([\d.,]+)\s*<\s*([\d.,]+)/))) {
@@ -259,7 +270,7 @@ function htmlPorQue(m, d) {
   const c = m.contexto || {}, e = explicarMotivo(m.motivo, m), filas = [];
   if (e.largo) filas.push(`<p class="pq-txt">${esc(e.largo)}</p>`);
   const nums = [];
-  if (num(m.prob) !== null) nums.push(['Prob. real (Pinnacle)', pct(m.prob, false, 0)]);
+  if (num(m.prob) !== null) nums.push([/tarjeta/i.test(m.pronostico || '') ? 'Prob. (modelo tarjetas v7)' : 'Prob. real (Pinnacle)', pct(m.prob, false, 0)]);
   if (num(m.prob) > 0) nums.push(['Cuota justa', cuota(100 / num(m.prob))]);
   if (num(c.pin) !== null) nums.push(['Paga Pinnacle', cuota(c.pin)]);
   if (num(m.cuota) !== null) nums.push([`Paga ${c.casa || 'tu casa'}`, cuota(m.cuota)]);
