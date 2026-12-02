@@ -176,6 +176,27 @@
   </div>
 </dialog>
 
+<dialog id="dlgCuota" class="hoja" aria-labelledby="tCuota">
+  <div class="hoja-in">
+    <h2 id="tCuota" tabindex="-1" autofocus>Cambiar cuota</h2>
+    <div id="ccInfo" class="apinfo"></div>
+    <label for="inCuotaReal">Cuota a la que apostaste en la casa</label>
+    <input id="inCuotaReal" inputmode="decimal" autocomplete="off" placeholder="ej. 1.98">
+    <div id="ccRes" class="cc-res" role="status"></div>
+    <p class="nota">Es solo para que tu hoja cuadre con lo real: la ganancia, el CLV y tu banca se calculan con esta cuota y el
+      monto no cambia. Tus clientes premium también verán esta cuota. Se puede cambiar hasta 10 minutos después del inicio.</p>
+    <div id="ccRechazoFila" class="cc-rechazo">
+      <p class="nota">¿No la apostaste? Márcala y sale de tu banca (monto $0). Como ya salió en el VIP, sigue en el
+        historial de tus clientes.</p>
+      <button type="button" id="btnCcRechazar" class="peligro">🚫 No la aposté</button>
+    </div>
+    <div class="botones fin">
+      <button type="button" id="btnCcNo">Cancelar</button>
+      <button type="button" id="btnCcOk" class="primario">Guardar cuota</button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="dlgAjustes" class="hoja" aria-labelledby="tAjustes">
   <div class="hoja-in">
     <h2 id="tAjustes" tabindex="-1" autofocus>Ajustes</h2>

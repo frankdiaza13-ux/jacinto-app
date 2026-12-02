@@ -163,29 +163,70 @@ function htmlPremium(a) {
   return `<div class="prem${a.premium ? '' : ' oculta'}"><span>👑 ${a.premium ? 'Visible para tus clientes premium' : 'Oculta en premium'}</span>` +
     `<button type="button" class="link" data-premium="${esc(a.id)}" data-oculto="${a.premium ? '1' : '0'}">${a.premium ? 'Ocultar' : 'Mostrar'}</button></div>`;
 }
-function htmlApuesta(a, hoyStr) {
+function htmlApuesta(a, hoyStr, ahoraMs) {
   const tipo = String(a.tipo || '').toUpperCase(), e = ESTADOS[a.estado] || [a.estado ? String(a.estado) : 'Pendiente', 'pend'];
   const cerrada = a.estado === 'HIT' || a.estado === 'MISS' || a.estado === 'NULO';
   const meta = [], res = [];
   if (num(a.prob) !== null) meta.push('Prob. ' + pct(a.prob, false, 0));
   if (num(a.ev) !== null) meta.push(`EV <b class="${signoClase(a.ev)}">${pct(a.ev)}</b>`);
-  if (num(a.apuesta) !== null) meta.push(`Apuesta <b>${clp(a.apuesta)}</b>`);
+  if (a.no_apostada) meta.push('<b>No la apostaste</b> (no cuenta en tu banca)');
+  else if (num(a.apuesta) !== null) meta.push(`Apuesta <b>${clp(a.apuesta)}</b>`);
   if (num(a.cuota_min) !== null) meta.push('mín. @' + cuota(a.cuota_min));
   if (a.marcador) res.push(esc(a.marcador));
-  if (num(a.ganancia) !== null && (cerrada || num(a.ganancia) !== 0)) res.push(`<b class="${signoClase(a.ganancia)}">${clp(a.ganancia, true)}</b>`);
+  if (num(a.ganancia) !== null && !a.no_apostada && (cerrada || num(a.ganancia) !== 0)) res.push(`<b class="${signoClase(a.ganancia)}">${clp(a.ganancia, true)}</b>`);
   if (num(a.clv) !== null) res.push(`CLV <span class="${signoClase(a.clv)}">${pct(a.clv)}</span>`);
   const etiqueta = tipo === 'DIARIA' ? ' <span class="tipo diaria">Diaria · sin valor, stake mínimo</span>'
     : tipo === 'MANUAL' ? ' <span class="tipo manual">Manual · elegida por ti</span>'
     : tipo === 'VALOR' ? ' <span class="tipo valor">Valor</span>' : '';
-  const aviso = a.estimada && !cerrada ? `<div class="alerta"><span aria-hidden="true">⚠️ </span>Cuota de un feed atrasado: verifica en ${esc(a.casa || 'la casa')}` +
+  const aviso = a.estimada && !cerrada && !a.no_apostada ? `<div class="alerta"><span aria-hidden="true">⚠️ </span>Cuota de un feed atrasado: verifica en ${esc(a.casa || 'la casa')}` +
     `${num(a.cuota_min) !== null ? ' que pague ≥ ' + cuota(a.cuota_min) : ' la cuota'} antes de apostar.</div>` : '';
   const hora = a.kickoff ? (a.competicion ? ' · ' : '') + esc(etiquetaHora(a.kickoff, hoyStr)) : '';
-  return `<article class="apuesta e-${e[1]}"><div class="fila1"><span class="comp">${esc(a.competicion || '')}${hora}</span>` +
+  const real = (a.no_apostada ? ' <span class="tipo noap">No apostada</span>' : '') +
+    (a.cuota_real ? ' <span class="tipo real">tu cuota</span>' : '');
+  const cc = cuotaEditable(a, ahoraMs) ? `<div class="cc"><button type="button" class="link" data-cc-id="${esc(a.id)}" ` +
+    `data-cc-pron="${esc(a.pronostico)}">${a.no_apostada ? '↩️ La aposté igual' : '✏️ Cambiar cuota o no apostar'}</button></div>` : '';
+  return `<article class="apuesta e-${e[1]}${a.no_apostada ? ' noap' : ''}"><div class="fila1"><span class="comp">${esc(a.competicion || '')}${hora}</span>` +
     `<span class="estado ${e[1]}">${esc(e[0])}</span></div><div class="partido">${esc(a.partido || '')}</div>` +
     `<div class="pick"><b>${esc(a.pronostico || '')}</b> <span class="cuota">@ ${cuota(a.cuota)}</span>` +
-    `${a.casa ? ` <span class="casa">${esc(a.casa)}</span>` : ''}${etiqueta}</div>` +
+    `${a.casa ? ` <span class="casa">${esc(a.casa)}</span>` : ''}${real}${etiqueta}</div>` +
     (meta.length ? `<div class="meta">${meta.join(' · ')}</div>` : '') +
-    (res.length ? `<div class="resultado">${res.join(' · ')}</div>` : '') + aviso + htmlPremium(a) + '</article>';
+    (res.length ? `<div class="resultado">${res.join(' · ')}</div>` : '') + aviso + cc + htmlPremium(a) + '</article>';
+}
+
+// v2.1: cambiar la cuota de una apuesta a la que de verdad te dio la casa (solo para que la hoja cuadre con lo real)
+/** ¿Se puede corregir la cuota? Pendiente, con id y hasta 10 min después del inicio (igual que el bot). */
+function cuotaEditable(a, ahoraMs) {
+  if (!a || !a.id || !a.pronostico || CERRADAS[a.estado] || a.estado === 'REVISAR_MANUAL') return false;
+  const ko = Date.parse(a.kickoff);
+  return !isNaN(ko) && ko + GRACIA_MANUAL_MS > (ahoraMs || Date.now());
+}
+/** Cómo cambia la apuesta con la cuota c (solo informativo; tú decides). p = parametros del bot. */
+function infoCambioCuota(a, c, p) {
+  const antes = num(a && a.cuota), ev0 = num(a && a.ev), prob0 = num(a && a.prob), cmin = num(a && a.cuota_min);
+  if (!a || !c || c <= 1) return { ok: false, html: '' };
+  const prob = ev0 !== null && antes > 1 ? (1 + ev0 / 100) / antes : prob0 !== null ? prob0 / 100 : null;
+  const filas = [];
+  if (antes > 1) {
+    const v = (c / antes - 1) * 100;
+    filas.push(`Variación: @${cuota(antes)} → <b>@${cuota(c)}</b> <b class="${signoClase(v)}">(${pct(v)})</b>`);
+  }
+  const ev = prob ? (prob * c - 1) * 100 : null;
+  if (ev !== null) filas.push(`EV con esta cuota: <b class="${signoClase(ev)}">${pct(ev)}</b>`);
+  let valor = null, txt = '';
+  const diaria = String(a.tipo || '').toUpperCase() === 'DIARIA';
+  if (cmin !== null && cmin > 1) {
+    valor = c >= cmin - 1e-9;
+    txt = diaria ? (valor ? 'Sigue dentro de lo que acepta la apuesta diaria' : `Ya no la habría jugado como diaria (pedía ≥ ${cuota(cmin)})`)
+      : (valor ? `Sigue con valor (Jacinto pedía ≥ ${cuota(cmin)})` : `Con esta cuota ya no tiene valor (Jacinto pedía ≥ ${cuota(cmin)})`);
+  } else if (ev !== null && p) {
+    const min = num(/c[oó]rner|tarjeta/i.test(a.pronostico || '') ? p.ev_min_props : p.ev_min_principal);
+    if (min !== null) {
+      valor = ev >= min;
+      txt = valor ? `Sigue con valor (Jacinto pide EV ${pctTxt(min)} o más)` : `Sin valor con esta cuota (Jacinto pide EV ${pctTxt(min)} o más)`;
+    }
+  }
+  if (txt) filas.push(`<span class="${valor ? 'pos' : 'neg'}">${valor ? '✓' : '✗'} ${esc(txt)}</span>`);
+  return { ok: true, valor, html: filas.map((f) => `<div>${f}</div>`).join('') };
 }
 function htmlApuestas(d) {
   d = d || {};
@@ -395,14 +436,16 @@ const claseHist = (e) => (e === 'HIT' ? 'hit' : e === 'MISS' ? 'miss' : e === 'N
 const HFILTROS = [['todas', 'Todas'], ['hit', 'Ganadas'], ['miss', 'Perdidas'], ['pend', 'Por cerrar']];
 function htmlFilaHist(a) {
   const e = ESTADOS[a.estado] || [a.estado ? String(a.estado) : 'Pendiente', 'pend'], tipo = String(a.tipo || '').toUpperCase();
-  const tag = tipo === 'MANUAL' ? ' <span class="tipo manual">Manual</span>' : tipo === 'DIARIA' ? ' <span class="tipo diaria">Diaria</span>' : '';
+  const tag = (a.no_apostada ? ' <span class="tipo noap">No apostada</span>' : '') +
+    (tipo === 'MANUAL' ? ' <span class="tipo manual">Manual</span>' : tipo === 'DIARIA' ? ' <span class="tipo diaria">Diaria</span>' : '');
   const det = [`<b>${esc(a.pronostico || '')}</b> <span class="nw">@ ${cuota(a.cuota)}</span>`];
-  if (num(a.apuesta) !== null) det.push(`<span class="nw">${clp(a.apuesta)}</span>`);
+  if (num(a.apuesta) !== null && !a.no_apostada) det.push(`<span class="nw">${clp(a.apuesta)}</span>`);
   const info = [];
   if (a.competicion) info.push(esc(a.competicion));
   if (a.marcador) info.push('Marcador ' + esc(a.marcador));
   if (num(a.clv) !== null) info.push(`CLV <span class="${signoClase(a.clv)}">${pct(a.clv)}</span>`);
-  const gan = CERRADAS[a.estado] && num(a.ganancia) !== null ? `<b class="nw ${signoClase(a.ganancia)}">${clp(a.ganancia, true)}</b>` : '';
+  const gan = CERRADAS[a.estado] && num(a.ganancia) !== null && !a.no_apostada
+    ? `<b class="nw ${signoClase(a.ganancia)}">${clp(a.ganancia, true)}</b>` : '';
   return `<li class="hfila e-${e[1]}"><div class="h1"><span class="hpart">${esc(a.partido || '')}</span><span class="estado ${e[1]}">${esc(e[0])}</span></div>` +
     `<div class="h2">${det.join(' · ')}${tag}</div>` + (info.length || gan ? `<div class="h3"><span>${info.join(' · ')}</span>${gan}</div>` : '') + '</li>';
 }
@@ -489,7 +532,8 @@ function htmlCorridas(runs, ahoraMs) {
 
 const api = { esc, num, miles, clp, clpCorto, pct, cuota, signoClase, horaChile, fechaChile, fechaCorta, sumarDias, etiquetaHora, hace,
   parseCSV, unirChunks, leerEstado, htmlHero, htmlApuestas, htmlMercados, htmlDias, htmlReglas, htmlProximas, htmlCorridas, estadoRun, conValor,
-  htmlHistorial, apostable, yaAnotada, explicarMotivo, pctTxt, htmlPorQue, apuestasActuales, htmlLista, htmlApuesta, ICONO_NIVEL };
+  htmlHistorial, apostable, yaAnotada, explicarMotivo, pctTxt, htmlPorQue, apuestasActuales, htmlLista, htmlApuesta, ICONO_NIVEL,
+  cuotaEditable, infoCambioCuota };
 raiz.JacintoNucleo = api;
 if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : this);

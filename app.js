@@ -2,7 +2,7 @@
    El token de GitHub queda solo en este teléfono (localStorage). */
 (function () {
 'use strict';
-const N = window.JacintoNucleo, VERSION = '2.0.1';
+const N = window.JacintoNucleo, VERSION = '2.1.0';
 // El ID de la hoja NO va en el código (el repo de la app es público y la hoja tiene los picks del VIP):
 // se pega una vez en Ajustes (link completo o solo el ID) o se abre la app con #hoja=<ID>; queda solo en el teléfono.
 const DEF = { owner: 'frankdiaza13-ux', repo: 'jacinto-bot', workflow: 'jacinto_cron.yml', branch: 'main', sheetId: '',
@@ -42,6 +42,13 @@ let ocultas = null;   // ids ocultos en la app premium (null = sin servidor prem
 let datos = null, ultimaCarga = 0, runs = [], cargando = false, seguimiento = null, accionPendiente = null;
 let timerSeg = null, timerToast = null, timerChip = null, filtro = store.get(K.filtro) || 'todas';
 let histFiltro = 'todas', histDias = 7, apMercado = null;   // v1.2: historial y apuesta manual
+let ccApuesta = null;   // v2.1: apuesta a la que le cambias la cuota
+const MSG_APUESTA = { enviando: 'Anotando tu apuesta ✓ Tarda ~1 minuto; te llega la confirmación por Telegram.',
+  ok: 'Apuesta anotada en tu hoja ✓', error: 'No se anotó la apuesta: te mandé el motivo por Telegram.' };
+const MSG_CUOTA = { enviando: 'Cambiando la cuota ✓ Tarda ~1 minuto; te llega la confirmación por Telegram.',
+  ok: 'Cuota cambiada en tu hoja ✓', error: 'No se cambió la cuota: te mandé el motivo por Telegram.' };
+const MSG_RECHAZO = { enviando: 'Marcándola como no apostada ✓ Tarda ~1 minuto; te llega la confirmación por Telegram.',
+  ok: 'Marcada como no apostada ✓', error: 'No se pudo marcar: te mandé el motivo por Telegram.' };
 let tab = TABS.indexOf(store.get(K.tab)) >= 0 ? store.get(K.tab) : 'inicio';   // v2.0: pestañas de abajo
 const scrollTab = {};
 
@@ -300,7 +307,63 @@ function confirmarApostar() {
   cerrarDlg($('#dlgApostar'));
   apMercado = null;
   if (DEMO) { toast('Modo demo: no se envió nada a GitHub.'); return; }
-  despachar('apostar', { apuesta: JSON.stringify({ id: m.id, pronostico: m.pronostico, cuota: Math.round(c * 100) / 100, monto }) });
+  despachar('apostar', { apuesta: JSON.stringify({ id: m.id, pronostico: m.pronostico, cuota: Math.round(c * 100) / 100, monto }) },
+    MSG_APUESTA);
+}
+// v2.1: cambiar cuota (la que te dio la casa; solo informa si sigue con valor, tú decides)
+function buscarApuesta(id, pron) {
+  const l = datos && datos.hoy && Array.isArray(datos.hoy.apuestas) ? datos.hoy.apuestas : [];
+  return l.filter((a) => a && a.id === id && a.pronostico === pron)[0] || null;
+}
+function abrirCuota(id, pron) {
+  const a = buscarApuesta(id, pron);
+  if (!a || !N.cuotaEditable(a)) { toast('Esa apuesta ya empezó o ya se cerró: la cuota no se puede cambiar.'); render(); return; }
+  if (!DEMO && !token()) {
+    abrirAjustes('Para cambiar cuotas desde aquí necesitas pegar tu token de GitHub (una sola vez en este teléfono).');
+    return;
+  }
+  ccApuesta = a;
+  const noAp = !!a.no_apostada;   // v2.1: estaba marcada "no la aposté" -> aquí la vuelves a tu banca
+  $('#tCuota').textContent = noAp ? 'La aposté igual' : 'Cambiar cuota o no apostar';
+  $('#ccRechazoFila').hidden = noAp;
+  $('#btnCcOk').textContent = noAp ? 'Volver a mi banca' : 'Guardar cuota';
+  const hoyStr = (datos.hoy && datos.hoy.fecha) || N.fechaChile(new Date());
+  $('#ccInfo').innerHTML = `<div class="ap-part">${N.esc(a.partido || '')}</div>` +
+    `<div class="ap-meta">${N.esc([a.competicion, N.etiquetaHora(a.kickoff, hoyStr, true)].filter(Boolean).join(' · '))}</div>` +
+    `<div class="ap-pick"><b>${N.esc(a.pronostico)}</b> <span class="ap-meta">· Jacinto: @${N.cuota(a.cuota)}` +
+    `${a.casa ? ' ' + N.esc(a.casa) : ''}${N.num(a.apuesta) !== null && !noAp ? ' · ' + N.clp(a.apuesta) : ''}</span></div>`;
+  $('#inCuotaReal').value = noAp ? N.cuota(a.cuota) : '';
+  $('#inCuotaReal').placeholder = 'ej. ' + N.cuota(a.cuota);
+  actualizarCuota();
+  mostrarDlg($('#dlgCuota'));
+}
+function rechazarCuota() {
+  const a = ccApuesta;
+  if (!a) return;
+  cerrarDlg($('#dlgCuota'));
+  ccApuesta = null;
+  if (DEMO) { toast('Modo demo: no se envió nada a GitHub.'); return; }
+  despachar('apostar', { apuesta: JSON.stringify({ id: a.id, pronostico: a.pronostico, cambiar_cuota: true, rechazar: true }) },
+    MSG_RECHAZO);
+}
+function actualizarCuota() {
+  const el = $('#ccRes');
+  if (!ccApuesta) return;
+  const c = numero($('#inCuotaReal').value), r = N.infoCambioCuota(ccApuesta, c, (datos && datos.parametros) || {});
+  el.innerHTML = r.ok ? r.html + '<div class="cc-dec">Solo es informativo: si la apostaste a esta cuota, guárdala igual.</div>' : '';
+}
+function confirmarCuota() {
+  const a = ccApuesta;
+  if (!a) return;
+  const c = numero($('#inCuotaReal').value);
+  if (!c || c < 1.01 || c > 50) { toast('Escribe la cuota a la que apostaste (ej. 1.98).'); $('#inCuotaReal').focus(); return; }
+  const nueva = Math.round(c * 100) / 100;
+  if (!a.no_apostada && Math.abs(nueva - (N.num(a.cuota) || 0)) < 0.005) { toast('Es la misma cuota que ya tiene.'); return; }
+  cerrarDlg($('#dlgCuota'));
+  ccApuesta = null;
+  if (DEMO) { toast('Modo demo: no se envió nada a GitHub.'); return; }
+  despachar('apostar', { apuesta: JSON.stringify({ id: a.id, pronostico: a.pronostico, cuota: nueva, cambiar_cuota: true }) },
+    MSG_CUOTA);
 }
 function renderVacio(porError) {
   $('#cargando').hidden = true;
@@ -361,8 +424,9 @@ function cargarRuns() {
   return traerRuns().then((l) => { runs = l; renderCorridas(); }).catch((e) => renderCorridas(e.message));
 }
 
-function despachar(accion, extra) {
+function despachar(accion, extra, msgs) {
   const c = cfg(), ruta = rutaWorkflow(c) + '/dispatches', t0 = Date.now(), manual = accion === 'apostar';
+  if (manual && !msgs) msgs = MSG_APUESTA;
   const enviar = (inputs) => gh(ruta, { method: 'POST', body: JSON.stringify({ ref: c.branch, inputs }) });
   bloquearBotones(true);
   mostrarChip({ t: 'Enviando…', c: 'st-cola' });
@@ -375,17 +439,16 @@ function despachar(accion, extra) {
     })
   ).then((r) => {
     if (r.status !== 204) return lanzarError(r);
-    toast(manual ? 'Anotando tu apuesta ✓ Tarda ~1 minuto; te llega la confirmación por Telegram.'
-      : `Orden enviada: ${ACCIONES[accion].corto} ✓ Te aviso cuando termine.`, manual ? 6000 : 3500);
-    seguir(accion, t0);
+    toast(msgs ? msgs.enviando : `Orden enviada: ${ACCIONES[accion].corto} ✓ Te aviso cuando termine.`, msgs ? 6000 : 3500);
+    seguir(accion, t0, msgs);
   }).catch((e) => {
     mostrarChip({ t: 'Error ✗', c: 'st-mal' });
     ocultarChipLuego(15000);
     toast(e.message || 'No se pudo enviar la orden.', 8000);
   }).then(() => bloquearBotones(false));
 }
-function seguir(accion, t0) {
-  seguimiento = { accion, t0, inicio: Date.now(), runId: null, url: '' };
+function seguir(accion, t0, msgs) {
+  seguimiento = { accion, t0, inicio: Date.now(), runId: null, url: '', msgs: msgs || null };
   store.set(K.seg, JSON.stringify(seguimiento));
   mostrarChip({ t: 'En cola', c: 'st-cola' });
   clearTimeout(timerSeg);
@@ -422,12 +485,12 @@ function pollSeguimiento() {
     if (run.status !== 'completed') return false;
     finSeguimiento();
     ocultarChipLuego(90000);
+    const msgs = s.msgs || (s.accion === 'apostar' ? MSG_APUESTA : null);
     if (run.conclusion === 'success') {
-      toast(s.accion === 'apostar' ? 'Apuesta anotada en tu hoja ✓' : 'Listo ✓ Actualizando los datos…');
+      toast(msgs ? msgs.ok : 'Listo ✓ Actualizando los datos…');
       cargar();
       setTimeout(cargar, 15000);   // la hoja puede tardar unos segundos en mostrar lo nuevo
-    } else toast(s.accion === 'apostar' ? 'No se anotó la apuesta: te mandé el motivo por Telegram.'
-      : 'La corrida terminó con error. Toca el aviso de arriba para verla en GitHub.', 8000);
+    } else toast(msgs ? msgs.error : 'La corrida terminó con error. Toca el aviso de arriba para verla en GitHub.', 8000);
     return true;
   }).catch(() => false).then((termino) => {
     if (!termino && seguimiento === s) timerSeg = setTimeout(pollSeguimiento, 8000);
@@ -559,6 +622,10 @@ function init() {
   clic('#btnApOk', confirmarApostar);
   clic('#btnApNo', () => { apMercado = null; cerrarDlg($('#dlgApostar')); });
   $('#inCuota').addEventListener('input', actualizarEv);
+  clic('#btnCcOk', confirmarCuota);
+  clic('#btnCcNo', () => { ccApuesta = null; cerrarDlg($('#dlgCuota')); });
+  clic('#btnCcRechazar', rechazarCuota);
+  $('#inCuotaReal').addEventListener('input', actualizarCuota);
   $('#inMonto').addEventListener('input', actualizarMonto);
   $('#chipsHist').addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('[data-hfiltro]');
@@ -583,6 +650,8 @@ function init() {
     if (bi) irA(bi.getAttribute('data-ir'));
     const ba = e.target.closest('[data-apostar]');
     if (ba) abrirApostar(ba.getAttribute('data-apostar'));
+    const bc = e.target.closest('[data-cc-id]');
+    if (bc) abrirCuota(bc.getAttribute('data-cc-id'), bc.getAttribute('data-cc-pron'));
     const bp = e.target.closest('[data-premium]');
     if (bp && !DEMO) cambiarPremium(bp.getAttribute('data-premium'), bp.getAttribute('data-oculto') === '1', bp);
   });
