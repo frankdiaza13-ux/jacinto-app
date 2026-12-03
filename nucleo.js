@@ -190,7 +190,8 @@ function htmlApuesta(a, hoyStr, ahoraMs) {
     `<div class="pick"><b>${esc(a.pronostico || '')}</b> <span class="cuota">@ ${cuota(a.cuota)}</span>` +
     `${a.casa ? ` <span class="casa">${esc(a.casa)}</span>` : ''}${real}${etiqueta}</div>` +
     (meta.length ? `<div class="meta">${meta.join(' · ')}</div>` : '') +
-    (res.length ? `<div class="resultado">${res.join(' · ')}</div>` : '') + aviso + cc + htmlPremium(a) + '</article>';
+    (res.length ? `<div class="resultado">${res.join(' · ')}</div>` : '') + aviso +
+    htmlLinks(a) + cc + htmlPremium(a) + '</article>';
 }
 
 // v2.1: cambiar la cuota de una apuesta a la que de verdad te dio la casa (solo para que la hoja cuadre con lo real)
@@ -383,6 +384,7 @@ function htmlMercados(d, filtro, ahoraMs) {
       `<div class="m4 nivel-${ex.nivel}"><span aria-hidden="true">${ICONO_NIVEL[ex.nivel] || ''}</span> ${esc(ex.corto)}</div>` +
       `<details class="porque"><summary><span>¿Por qué?</span><span class="flecha" aria-hidden="true">›</span></summary>` +
       `<div class="pq">${htmlPorQue(m, d)}</div></details>` +
+      htmlLinks(m) +
       (anotada ? '<div class="m5"><span class="anotada">✍️ Ya la anotaste</span></div>'
         : puede ? `<div class="m5"><button type="button" class="btn-apostar${ex.nivel === 'veto' || ex.nivel === 'alerta' ? ' riesgo' : ''}" ` +
           `data-apostar="${esc(m.id)}">Apostar igual</button></div>` : '') +
@@ -530,10 +532,88 @@ function htmlCorridas(runs, ahoraMs) {
   }).join('') + '</ul>';
 }
 
+// v2.2: abrir el partido en Flashscore
+const FS_BUSCAR = 'https://s.livesport.services/api/v2/search/?lang-id=1&type-ids=2&project-id=2&project-type-id=1&sport-ids=1&q=';
+const ESTADOS_BR = 'SP|RJ|MG|RS|PR|BA|SC|GO|CE|PE|PA|AM|MT|MS|ES|AL|RN|PB|PI|SE|MA|TO|DF';
+const SIGLAS_CLUB = /\b(FC|CF|SC|CA|CD|SE|EC|AC|AS|US|RC|CR|AFC|BC|FR|SV|CFC|SSC|Calcio|1907)\b/g;
+const DIACRITICOS = new RegExp('[' + String.fromCharCode(0x300) + '-' + String.fromCharCode(0x36f) + ']', 'g');
+const sinTildes = (s) => String(s || '').normalize('NFD').replace(DIACRITICOS, '');
+/** "FC Barcelona vs Atletico Madrid" -> ["FC Barcelona", "Atletico Madrid"] (null si no se puede separar). */
+function equiposDe(partido) {
+  const p = String(partido || '').split(/\s+vs\.?\s+/i);
+  return p.length === 2 && p[0].trim() && p[1].trim() ? [p[0].trim(), p[1].trim()] : null;
+}
+const GENERICOS = new Set(('fc cf sc ca cd se ec ac as us rc cr afc bc fr sv cfc ssc fk sk if bk calcio club deportivo real ' +
+  'sporting united city de del la el los las y e do da di 1907').split(' '));
+/** Palabras que identifican al equipo (sin siglas ni palabras comunes): "SE Palmeiras SP" -> ["palmeiras", "sp"]. */
+const tokensSig = (s) => sinTildes(s).toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length >= 2 && !GENERICOS.has(t));
+/** Cuántas palabras del nombre buscado aparecen en el nombre de Flashscore (iguales, o una empieza con la otra si
+ *  la corta tiene 4+ letras: "manchester" ~ "manchester", "inter" ~ "internacional"; "ave" NO ~ "aves"). */
+function coincidencias(buscado, candidato) {
+  const c = tokensSig(candidato);
+  return tokensSig(buscado).filter((t) => c.some((u) => u === t ||
+    (Math.min(t.length, u.length) >= 4 && (u.startsWith(t) || t.startsWith(u))))).length;
+}
+/** Nombres a buscar en Flashscore, del más probable al más corto ("SE Palmeiras SP" -> "Palmeiras", "SE Palmeiras"...). */
+function variantesEquipo(nombre) {
+  const limpio = (s) => s.replace(/\s+/g, ' ').trim();
+  const v1 = limpio(sinTildes(nombre).replace(new RegExp(' +(' + ESTADOS_BR + ')$'), ''));
+  const v2 = limpio(v1.replace(SIGLAS_CLUB, ''));
+  const pal = v2.split(' ');
+  const sig = pal.filter((w) => !GENERICOS.has(w.toLowerCase()));
+  const salida = [v2, v1];
+  if (pal.length >= 2) salida.push(pal.slice(0, -1).join(' '));      // "Lazio Rome" -> "Lazio", "Real Betis Seville" -> "Real Betis"
+  if (pal.length >= 3) salida.push(pal.slice(0, 2).join(' '));       // "Real Sociedad San Sebastian" -> "Real Sociedad"
+  if (sig.length && sig.length < pal.length) salida.push(sig.join(' '));  // "Deportivo Toluca" -> "Toluca"
+  if (sig.length >= 2) salida.push(sig.reduce((a, b) => (b.length > a.length ? b : a), ''));  // la palabra más larga
+  return salida.filter((s, i) => s && s.length >= 3 && salida.indexOf(s) === i);
+}
+/** Equipos de fútbol masculino de la búsqueda que de verdad se parecen al nombre buscado (sin juveniles, reservas
+ *  ni femenino), del que más se parece al que menos (empate: el orden de Flashscore, que pone primero al más conocido). */
+function equiposFS(js, buscado) {
+  return (Array.isArray(js) ? js : []).filter((x) => x && x.id && x.url && (x.type || {}).id === 2 &&
+    (x.sport || {}).id === 1 && (!x.gender || x.gender.id === 1) &&
+    !/\b(U-?\d{2}|II|B|C|W|Res\.?|Reserves?|Women|Fem\.?)$/i.test(String(x.name || '')))
+    .map((x, i) => ({ id: String(x.id), url: String(x.url), nombre: String(x.name || ''), pais: ((x.defaultCountry || {}).name) || '',
+      i, c: buscado ? coincidencias(buscado, x.name) : 1 }))
+    .filter((x) => x.c > 0).sort((a, b) => b.c - a.c || a.i - b.i).slice(0, 5)
+    .map(({ id, url, nombre, pais }) => ({ id, url, nombre, pais }));
+}
+/** El mejor par local/visita: los primeros de cada búsqueda, prefiriendo dos del mismo país (partido de liga). */
+function elegirPar(a, b) {
+  let mejor = null;
+  (a || []).forEach((x, i) => (b || []).forEach((y, j) => {
+    if (x.id === y.id) return;
+    const s = i + j + (x.pais && x.pais === y.pais ? 0 : 3);
+    if (!mejor || s < mejor.s) mejor = { s, x, y };
+  }));
+  return mejor ? [mejor.x, mejor.y] : null;
+}
+/** Página del partido en Flashscore Chile: con los dos equipos abre el próximo (o el último) partido entre ellos. */
+function urlFlashscore(x, y) {
+  if (x && y) return `https://www.flashscore.cl/detalle-del-partido/futbol/${x.url}-${x.id}/${y.url}-${y.id}/`;
+  const e = x || y;
+  return e ? `https://www.flashscore.cl/equipo/${e.url}/${e.id}/` : null;
+}
+/** Si no se encuentra en Flashscore: búsqueda en Google (el primer resultado suele ser el partido en Flashscore). */
+const urlBusquedaFlashscore = (partido) =>
+  'https://www.google.com/search?q=' + encodeURIComponent(`${String(partido || '').trim()} flashscore`);
+/** Ícono simple de "abre afuera" (línea, del color del texto). */
+const ICONO_AFUERA = '<svg class="ico" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" ' +
+  'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/>' +
+  '<path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>';
+/** Link al partido en Flashscore bajo un partido (apuesta o mercado). */
+function htmlLinks(a) {
+  if (!a || !a.partido) return '';
+  return `<div class="links"><a class="lnk fs" href="${esc(urlBusquedaFlashscore(a.partido))}" target="_blank" rel="noopener" ` +
+    `data-fs="${esc(a.partido)}">Ver en Flashscore ${ICONO_AFUERA}</a></div>`;
+}
+
 const api = { esc, num, miles, clp, clpCorto, pct, cuota, signoClase, horaChile, fechaChile, fechaCorta, sumarDias, etiquetaHora, hace,
   parseCSV, unirChunks, leerEstado, htmlHero, htmlApuestas, htmlMercados, htmlDias, htmlReglas, htmlProximas, htmlCorridas, estadoRun, conValor,
   htmlHistorial, apostable, yaAnotada, explicarMotivo, pctTxt, htmlPorQue, apuestasActuales, htmlLista, htmlApuesta, ICONO_NIVEL,
-  cuotaEditable, infoCambioCuota };
+  cuotaEditable, infoCambioCuota, FS_BUSCAR, equiposDe, variantesEquipo, equiposFS, coincidencias, elegirPar, urlFlashscore, urlBusquedaFlashscore,
+  htmlLinks };
 raiz.JacintoNucleo = api;
 if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : this);

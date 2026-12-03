@@ -2,7 +2,7 @@
    El token de GitHub queda solo en este teléfono (localStorage). */
 (function () {
 'use strict';
-const N = window.JacintoNucleo, VERSION = '2.1.0';
+const N = window.JacintoNucleo, VERSION = '2.2.0';
 // El ID de la hoja NO va en el código (el repo de la app es público y la hoja tiene los picks del VIP):
 // se pega una vez en Ajustes (link completo o solo el ID) o se abre la app con #hoja=<ID>; queda solo en el teléfono.
 const DEF = { owner: 'frankdiaza13-ux', repo: 'jacinto-bot', workflow: 'jacinto_cron.yml', branch: 'main', sheetId: '',
@@ -173,6 +173,7 @@ function render() {
   $('#abiertas').innerHTML = N.htmlLista(act.abiertas, hoyStr, 'No hay apuestas en juego ahora.' +
     (d.parametros && d.parametros.diaria ? ' Si hoy no aparece valor, en la última revisión del día Jacinto hace la apuesta diaria con monto mínimo.' : ''));
   $('#cerradasHoy').innerHTML = N.htmlLista(act.cerradas, hoyStr, 'Ninguna terminó todavía hoy.');
+  prepararFS($('#abiertas'));
   $('#nAbiertas').textContent = act.abiertas.length ? String(act.abiertas.length) : '';
   $('#nCerradasHoy').textContent = act.cerradas.length ? String(act.cerradas.length) : '';
   const badge = $('#badgeApuestas');
@@ -222,6 +223,68 @@ function cambiarPremium(id, oculto, boton) {
       toast(oculto ? 'Oculta para tus clientes premium ✓' : 'Visible para tus clientes premium ✓');
     })
     .catch((e) => { boton.disabled = false; toast(e.message || 'No se pudo cambiar.', 6000); });
+}
+// v2.2: el partido en Flashscore. Se busca cada equipo en Flashscore (su buscador) y se guarda en el teléfono:
+// la segunda vez el link es directo. Si no se encuentra, se abre una búsqueda en Google.
+const FS_CACHE = 'jacinto.fs.v1', fsListo = {};
+let fsCache = null;
+function cacheFS() {
+  if (!fsCache) { try { fsCache = JSON.parse(store.get(FS_CACHE) || '{}') || {}; } catch (e) { fsCache = {}; } }
+  return fsCache;
+}
+async function equipoFS(nombre) {
+  const c = cacheFS(), k = String(nombre).toLowerCase();
+  if (c[k]) return c[k];
+  for (const q of N.variantesEquipo(nombre)) {
+    let js;
+    try {
+      const r = await fetch(N.FS_BUSCAR + encodeURIComponent(q), { credentials: 'omit' });
+      if (!r.ok) return null;
+      js = await r.json();
+    } catch (e) { return null; }   // sin señal o Flashscore caído: se intenta la próxima vez
+    const eq = N.equiposFS(js, nombre).slice(0, 3);
+    if (eq.length) { c[k] = eq; store.set(FS_CACHE, JSON.stringify(c)); return eq; }
+  }
+  return null;
+}
+function urlFSDe(a, b) {
+  const par = N.elegirPar(a, b);
+  return par ? N.urlFlashscore(par[0], par[1]) : (a || b) ? N.urlFlashscore((a || [])[0], (b || [])[0]) : null;
+}
+/** Sin esperar: el link si los dos equipos ya están guardados en el teléfono. */
+function urlFSGuardada(partido) {
+  if (fsListo[partido]) return fsListo[partido];
+  const eq = N.equiposDe(partido), c = cacheFS();
+  return eq && c[eq[0].toLowerCase()] && c[eq[1].toLowerCase()] ? urlFSDe(c[eq[0].toLowerCase()], c[eq[1].toLowerCase()]) : null;
+}
+async function urlFS(partido) {
+  const eq = N.equiposDe(partido);
+  if (!eq) return null;
+  const [a, b] = await Promise.all(eq.map(equipoFS));
+  const url = urlFSDe(a, b);
+  if (url && a && b) fsListo[partido] = url;
+  return url;
+}
+/** Deja listos los links de Flashscore de una sección (las apuestas: son pocas). */
+function prepararFS(cont) {
+  if (DEMO || !cont) return;
+  cont.querySelectorAll('a[data-fs]').forEach((el) => {
+    const p = el.getAttribute('data-fs'), g = urlFSGuardada(p);
+    if (g) { el.href = g; return; }
+    urlFS(p).then((u) => { if (u) el.href = u; });
+  });
+}
+function abrirFlashscore(e, el) {
+  const partido = el.getAttribute('data-fs'), g = DEMO ? null : urlFSGuardada(partido);
+  if (DEMO) return;                       // demo: la búsqueda en Google del href
+  if (g) { el.href = g; return; }         // el link sigue solo
+  e.preventDefault();
+  const w = window.open('about:blank', '_blank');   // se abre ya (si no, el teléfono lo bloquea por "ventana emergente")
+  urlFS(partido).then((u) => {
+    const destino = u || N.urlBusquedaFlashscore(partido);
+    if (u) el.href = u;
+    if (w) { try { w.opener = null; } catch (er) { /* nada */ } w.location.href = destino; } else location.href = destino;
+  });
 }
 function renderMercados() {
   if (!datos) return;
@@ -643,6 +706,8 @@ function init() {
   });
   document.addEventListener('click', (e) => {
     if (!e.target.closest) return;
+    const fs = e.target.closest('a[data-fs]');
+    if (fs) { abrirFlashscore(e, fs); return; }
     if (e.target.closest('[data-abrir-ajustes]')) abrirAjustes();
     if (e.target.closest('[data-reintentar]')) refrescar();
     if (e.target.closest('[data-hmas]')) { histDias += 7; renderHistorial(); }

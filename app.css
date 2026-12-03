@@ -307,3 +307,10 @@ dialog.hoja:not([open]) { display: none; }
 .cc-rechazo { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); }
 .cc-rechazo[hidden] { display: none; }
 .cc-rechazo button { margin-top: 8px; width: 100%; }
+/* v2.2: link al partido en Flashscore */
+.links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.lnk { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: transparent; color: var(--text); font-size: 13.5px; font-weight: 600; text-decoration: none; }
+.lnk .ico { color: var(--muted); flex: none; }
+.lnk:active { transform: scale(.98); background: var(--surface-2); }
+.apuesta.noap .links { opacity: .6; }
