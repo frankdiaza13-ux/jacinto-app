@@ -595,6 +595,11 @@ function urlFlashscore(x, y) {
   const e = x || y;
   return e ? `https://www.flashscore.cl/equipo/${e.url}/${e.id}/` : null;
 }
+/** Código del partido (mid) dentro de la página de Flashscore. Con "?mid=" el link abre la app de Flashscore
+ *  (iPhone: universal link; Android: app link) en vez del navegador. */
+const RE_MID = /event_id_c":"([A-Za-z0-9]{8})"/;
+const midDeHtml = (txt) => { const m = String(txt || '').match(RE_MID); return m ? m[1] : null; };
+const urlConMid = (url, mid) => String(url).split('?')[0] + (mid ? '?mid=' + mid : '');
 /** Si no se encuentra en Flashscore: búsqueda en Google (el primer resultado suele ser el partido en Flashscore). */
 const urlBusquedaFlashscore = (partido) =>
   'https://www.google.com/search?q=' + encodeURIComponent(`${String(partido || '').trim()} flashscore`);
@@ -612,7 +617,7 @@ function htmlLinks(a) {
 const api = { esc, num, miles, clp, clpCorto, pct, cuota, signoClase, horaChile, fechaChile, fechaCorta, sumarDias, etiquetaHora, hace,
   parseCSV, unirChunks, leerEstado, htmlHero, htmlApuestas, htmlMercados, htmlDias, htmlReglas, htmlProximas, htmlCorridas, estadoRun, conValor,
   htmlHistorial, apostable, yaAnotada, explicarMotivo, pctTxt, htmlPorQue, apuestasActuales, htmlLista, htmlApuesta, ICONO_NIVEL,
-  cuotaEditable, infoCambioCuota, FS_BUSCAR, equiposDe, variantesEquipo, equiposFS, coincidencias, elegirPar, urlFlashscore, urlBusquedaFlashscore,
+  cuotaEditable, infoCambioCuota, FS_BUSCAR, equiposDe, variantesEquipo, equiposFS, coincidencias, elegirPar, urlFlashscore, urlBusquedaFlashscore, midDeHtml, urlConMid,
   htmlLinks };
 raiz.JacintoNucleo = api;
 if (typeof module === 'object' && module.exports) module.exports = api;

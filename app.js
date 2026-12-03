@@ -2,7 +2,7 @@
    El token de GitHub queda solo en este teléfono (localStorage). */
 (function () {
 'use strict';
-const N = window.JacintoNucleo, VERSION = '2.2.0';
+const N = window.JacintoNucleo, VERSION = '2.2.1';
 // El ID de la hoja NO va en el código (el repo de la app es público y la hoja tiene los picks del VIP):
 // se pega una vez en Ajustes (link completo o solo el ID) o se abre la app con #hoja=<ID>; queda solo en el teléfono.
 const DEF = { owner: 'frankdiaza13-ux', repo: 'jacinto-bot', workflow: 'jacinto_cron.yml', branch: 'main', sheetId: '',
@@ -251,18 +251,56 @@ function urlFSDe(a, b) {
   const par = N.elegirPar(a, b);
   return par ? N.urlFlashscore(par[0], par[1]) : (a || b) ? N.urlFlashscore((a || [])[0], (b || [])[0]) : null;
 }
-/** Sin esperar: el link si los dos equipos ya están guardados en el teléfono. */
+// v2.2.1: con el código del partido (mid) el link abre la app de Flashscore. Se guarda 12 h por partido.
+const FS_MID = 'jacinto.fsmid.v1', MID_TTL = 12 * 3600e3;
+let midCache = null;
+function cacheMid() {
+  if (!midCache) { try { midCache = JSON.parse(store.get(FS_MID) || '{}') || {}; } catch (e) { midCache = {}; } }
+  return midCache;
+}
+function midGuardado(partido) {
+  const x = cacheMid()[partido];
+  return x && Date.now() - x[1] < MID_TTL ? x[0] : null;
+}
+function guardarMid(partido, url) {
+  const c = cacheMid(), ahora = Date.now();
+  Object.keys(c).forEach((k) => { if (!(ahora - c[k][1] < MID_TTL)) delete c[k]; });
+  c[partido] = [url, ahora];
+  store.set(FS_MID, JSON.stringify(c));
+}
+/** Lee la página del partido solo hasta encontrar su código (~20 KB, no la página entera). */
+async function conMid(url) {
+  try {
+    const r = await fetch(url, { credentials: 'omit' });
+    const base = (r.url || url).split('?')[0];
+    if (!r.ok || !r.body || !r.body.getReader) return base;
+    const lector = r.body.getReader(), dec = new TextDecoder();
+    let txt = '', mid = null;
+    while (!mid && txt.length < 400000) {
+      const { done, value } = await lector.read();
+      if (done) break;
+      txt += dec.decode(value, { stream: true });
+      mid = N.midDeHtml(txt);
+    }
+    try { lector.cancel(); } catch (e) { /* nada */ }
+    return N.urlConMid(base, mid);
+  } catch (e) { return url; }
+}
+/** Sin esperar: el link ya resuelto (en esta sesión o guardado en el teléfono). */
 function urlFSGuardada(partido) {
-  if (fsListo[partido]) return fsListo[partido];
-  const eq = N.equiposDe(partido), c = cacheFS();
-  return eq && c[eq[0].toLowerCase()] && c[eq[1].toLowerCase()] ? urlFSDe(c[eq[0].toLowerCase()], c[eq[1].toLowerCase()]) : null;
+  return fsListo[partido] || midGuardado(partido) || null;
 }
 async function urlFS(partido) {
+  const g = urlFSGuardada(partido);
+  if (g) return g;
   const eq = N.equiposDe(partido);
   if (!eq) return null;
   const [a, b] = await Promise.all(eq.map(equipoFS));
-  const url = urlFSDe(a, b);
-  if (url && a && b) fsListo[partido] = url;
+  const base = urlFSDe(a, b);
+  if (!base || !(a && b)) return base;   // solo un equipo: su página
+  const url = await conMid(base);
+  fsListo[partido] = url;
+  if (url.indexOf('?mid=') > 0) guardarMid(partido, url);
   return url;
 }
 /** Deja listos los links de Flashscore de una sección (las apuestas: son pocas). */
