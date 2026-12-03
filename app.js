@@ -2,7 +2,7 @@
    El token de GitHub queda solo en este teléfono (localStorage). */
 (function () {
 'use strict';
-const N = window.JacintoNucleo, VERSION = '2.2.1';
+const N = window.JacintoNucleo, VERSION = '2.2.2';
 // El ID de la hoja NO va en el código (el repo de la app es público y la hoja tiene los picks del VIP):
 // se pega una vez en Ajustes (link completo o solo el ID) o se abre la app con #hoja=<ID>; queda solo en el teléfono.
 const DEF = { owner: 'frankdiaza13-ux', repo: 'jacinto-bot', workflow: 'jacinto_cron.yml', branch: 'main', sheetId: '',
@@ -174,6 +174,7 @@ function render() {
     (d.parametros && d.parametros.diaria ? ' Si hoy no aparece valor, en la última revisión del día Jacinto hace la apuesta diaria con monto mínimo.' : ''));
   $('#cerradasHoy').innerHTML = N.htmlLista(act.cerradas, hoyStr, 'Ninguna terminó todavía hoy.');
   prepararFS($('#abiertas'));
+  observarFS($('#cerradasHoy'));
   $('#nAbiertas').textContent = act.abiertas.length ? String(act.abiertas.length) : '';
   $('#nCerradasHoy').textContent = act.cerradas.length ? String(act.cerradas.length) : '';
   const badge = $('#badgeApuestas');
@@ -252,7 +253,8 @@ function urlFSDe(a, b) {
   return par ? N.urlFlashscore(par[0], par[1]) : (a || b) ? N.urlFlashscore((a || [])[0], (b || [])[0]) : null;
 }
 // v2.2.1: con el código del partido (mid) el link abre la app de Flashscore. Se guarda 12 h por partido.
-const FS_MID = 'jacinto.fsmid.v1', MID_TTL = 12 * 3600e3;
+// v2.2.2: el link es el que comparte la app (flashscore.cl/r/?t=1&id=<mid>): probado en el Android de Frank, abre la app.
+const FS_MID = 'jacinto.fsmid.v2', MID_TTL = 12 * 3600e3;
 let midCache = null;
 function cacheMid() {
   if (!midCache) { try { midCache = JSON.parse(store.get(FS_MID) || '{}') || {}; } catch (e) { midCache = {}; } }
@@ -283,16 +285,21 @@ async function conMid(url) {
       mid = N.midDeHtml(txt);
     }
     try { lector.cancel(); } catch (e) { /* nada */ }
-    return N.urlConMid(base, mid);
+    return mid ? N.urlCompartidoFS(mid) : base;
   } catch (e) { return url; }
 }
 /** Sin esperar: el link ya resuelto (en esta sesión o guardado en el teléfono). */
 function urlFSGuardada(partido) {
   return fsListo[partido] || midGuardado(partido) || null;
 }
-async function urlFS(partido) {
+const fsEnCurso = {};
+function urlFS(partido) {
   const g = urlFSGuardada(partido);
-  if (g) return g;
+  if (g) return Promise.resolve(g);
+  if (!fsEnCurso[partido]) fsEnCurso[partido] = resolverFS(partido).finally(() => { delete fsEnCurso[partido]; });
+  return fsEnCurso[partido];
+}
+async function resolverFS(partido) {
   const eq = N.equiposDe(partido);
   if (!eq) return null;
   const [a, b] = await Promise.all(eq.map(equipoFS));
@@ -300,7 +307,7 @@ async function urlFS(partido) {
   if (!base || !(a && b)) return base;   // solo un equipo: su página
   const url = await conMid(base);
   fsListo[partido] = url;
-  if (url.indexOf('?mid=') > 0) guardarMid(partido, url);
+  if (url.indexOf('/r/?') > 0) guardarMid(partido, url);
   return url;
 }
 /** Deja listos los links de Flashscore de una sección (las apuestas: son pocas). */
@@ -311,6 +318,32 @@ function prepararFS(cont) {
     if (g) { el.href = g; return; }
     urlFS(p).then((u) => { if (u) el.href = u; });
   });
+}
+// v2.2.2: en listas largas (Partidos, terminadas) el link se prepara cuando el partido aparece en pantalla, de a 2
+const obsFS = {}, colaFS = [];
+let activosFS = 0;
+function siguienteFS() {
+  while (activosFS < 2 && colaFS.length) {
+    const el = colaFS.shift(), p = el.getAttribute('data-fs'), g = urlFSGuardada(p);
+    if (g) { el.href = g; continue; }
+    activosFS++;
+    urlFS(p).then((u) => { if (u) el.href = u; }).catch(() => {}).finally(() => { activosFS--; siguienteFS(); });
+  }
+}
+function observarFS(cont) {
+  if (DEMO || !cont || !cont.id) return;
+  if (obsFS[cont.id]) obsFS[cont.id].disconnect();
+  const pendientes = [];
+  cont.querySelectorAll('a[data-fs]').forEach((el) => {
+    const g = urlFSGuardada(el.getAttribute('data-fs'));
+    if (g) el.href = g; else pendientes.push(el);
+  });
+  if (!pendientes.length || !('IntersectionObserver' in window)) return;
+  const obs = new IntersectionObserver((ents) => ents.forEach((en) => {
+    if (en.isIntersecting) { obs.unobserve(en.target); colaFS.push(en.target); siguienteFS(); }
+  }), { rootMargin: '150px' });
+  pendientes.forEach((el) => obs.observe(el));
+  obsFS[cont.id] = obs;
 }
 function abrirFlashscore(e, el) {
   const partido = el.getAttribute('data-fs'), g = DEMO ? null : urlFSGuardada(partido);
@@ -329,6 +362,7 @@ function renderMercados() {
   const r = N.htmlMercados(datos, filtro, Date.now());
   $('#chipsMerc').innerHTML = r.chips;
   $('#mercados').innerHTML = r.html;
+  observarFS($('#mercados'));
 }
 function renderHistorial() {
   if (!datos) return;
