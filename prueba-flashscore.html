@@ -21,6 +21,11 @@
 <h1>¿Cuál abre la app de Flashscore?</h1>
 <p>Partido de prueba: <b>Cruzeiro vs Internacional</b> (hoy). Toca cada opción y anota cuáles abren la <b>app</b> de
 Flashscore en ese partido. Después de cada una vuelve a esta página.</p>
+<p><b>Prueba nueva (formato del link que comparte la app):</b> toca G, H e I.</p>
+<a class="op" id="G" href="#">Opción G<span>Pide a Android la app de Flashscore (link compartido .cl)</span></a>
+<a class="op" id="H" href="#">Opción H<span>Link compartido normal (flashscore.cl/r/...)</span></a>
+<a class="op" id="I" href="#">Opción I<span>Pide a Android la app de Flashscore (link compartido .com)</span></a>
+<p style="margin-top:22px">Pruebas anteriores:</p>
 <a class="op" id="A" href="#">Opción A<span>Pide a Android la app de Flashscore (link flashscore.com)</span></a>
 <a class="op" id="B" href="#">Opción B<span>Pide a Android la app de Flashscore (link corto del partido)</span></a>
 <a class="op" id="C" href="#">Opción C<span>Pide a Android la app de Flashscore (link flashscore.cl)</span></a>
@@ -38,6 +43,10 @@ Flashscore en ese partido. Después de cada una vuelve a esta página.</p>
     return 'intent://' + u.host + u.pathname + u.search + '#Intent;scheme=https;package=' + PAQ +
       ';S.browser_fallback_url=' + encodeURIComponent(aca + '?fallo=' + op) + ';end';
   }
+  var R_CL = 'https://www.flashscore.cl/r/?t=1&id=' + MID, R_COM = 'https://www.flashscore.com/r/?t=1&id=' + MID;
+  document.getElementById('G').href = intent(R_CL, 'G');
+  document.getElementById('H').href = R_CL;
+  document.getElementById('I').href = intent(R_COM, 'I');
   document.getElementById('A').href = intent(COM, 'A');
   document.getElementById('B').href = intent(CORTO, 'B');
   document.getElementById('C').href = intent(CL, 'C');
