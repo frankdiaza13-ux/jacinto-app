@@ -26,6 +26,7 @@ Flashscore en ese partido. Después de cada una vuelve a esta página.</p>
 <a class="op" id="C" href="#">Opción C<span>Pide a Android la app de Flashscore (link flashscore.cl)</span></a>
 <a class="op" id="D" href="#">Opción D<span>Link normal flashscore.com</span></a>
 <a class="op" id="E" href="#">Opción E<span>Link normal flashscore.cl (el que usa hoy la app de Jacinto)</span></a>
+<a class="op" id="F" href="#">Opción F<span>Solo abrir la app de Flashscore (pantalla de inicio, sin partido)</span></a>
 <script>
   var PAQ = 'eu.livesport.FlashScore_com', MID = 'G4C7GzXN';
   var COM = 'https://www.flashscore.com/match/football/cruzeiro-0SwtclaU/internacional-tSCiHj0I/?mid=' + MID;
@@ -42,6 +43,8 @@ Flashscore en ese partido. Después de cada una vuelve a esta página.</p>
   document.getElementById('C').href = intent(CL, 'C');
   document.getElementById('D').href = COM;
   document.getElementById('E').href = CL;
+  document.getElementById('F').href = 'intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=' +
+    PAQ + ';S.browser_fallback_url=' + encodeURIComponent(aca + '?fallo=F') + ';end';
   var f = new URLSearchParams(location.search).get('fallo');
   if (f) {
     var d = document.getElementById('fallo');
