@@ -28,9 +28,10 @@ self.addEventListener('fetch', function (e) {
   if (url.origin !== self.location.origin) return;   // Sheets/GitHub: siempre red
 
   var esHTML = req.mode === 'navigate' || (req.headers.get('accept') || '').indexOf('text/html') !== -1;
-  if (esHTML) {   // HTML: red primero
+  if (esHTML) {   // HTML: red primero (solo la página de la app se guarda como index.html)
+    var esApp = url.pathname.slice(-1) === '/' || url.pathname.slice(-11) === '/index.html';
     e.respondWith(fetch(req).then(function (r) {
-      if (r.ok) { var copia = r.clone(); caches.open(CACHE).then(function (c) { c.put('./index.html', copia); }); }
+      if (r.ok && esApp) { var copia = r.clone(); caches.open(CACHE).then(function (c) { c.put('./index.html', copia); }); }
       return r;
     }).catch(function () {
       return caches.match('./index.html').then(function (r) { return r || caches.match('./'); });

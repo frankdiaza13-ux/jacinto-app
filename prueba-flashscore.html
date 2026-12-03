@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Prueba: abrir la app de Flashscore</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 18px; background: #f2f5f3; color: #13201b; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  p { margin: 6px 0 14px; line-height: 1.45; }
+  a.op { display: block; margin: 12px 0; padding: 16px; border-radius: 14px; background: #fff; border: 1px solid #d9e2dd;
+    color: #0f7b5f; font-weight: 700; font-size: 18px; text-decoration: none; }
+  a.op span { display: block; color: #5b6a63; font-weight: 400; font-size: 13px; margin-top: 4px; }
+  .fallo { padding: 14px; border-radius: 12px; background: #fbe6e3; color: #c0352a; font-weight: 700; margin-bottom: 14px; }
+  .fallo[hidden] { display: none; }
+</style>
+</head>
+<body>
+<div id="fallo" class="fallo" hidden></div>
+<h1>¿Cuál abre la app de Flashscore?</h1>
+<p>Partido de prueba: <b>Cruzeiro vs Internacional</b> (hoy). Toca cada opción y anota cuáles abren la <b>app</b> de
+Flashscore en ese partido. Después de cada una vuelve a esta página.</p>
+<a class="op" id="A" href="#">Opción A<span>Pide a Android la app de Flashscore (link flashscore.com)</span></a>
+<a class="op" id="B" href="#">Opción B<span>Pide a Android la app de Flashscore (link corto del partido)</span></a>
+<a class="op" id="C" href="#">Opción C<span>Pide a Android la app de Flashscore (link flashscore.cl)</span></a>
+<a class="op" id="D" href="#">Opción D<span>Link normal flashscore.com</span></a>
+<a class="op" id="E" href="#">Opción E<span>Link normal flashscore.cl (el que usa hoy la app de Jacinto)</span></a>
+<script>
+  var PAQ = 'eu.livesport.FlashScore_com', MID = 'G4C7GzXN';
+  var COM = 'https://www.flashscore.com/match/football/cruzeiro-0SwtclaU/internacional-tSCiHj0I/?mid=' + MID;
+  var CORTO = 'https://www.flashscore.com/match/' + MID + '/';
+  var CL = 'https://www.flashscore.cl/detalle-del-partido/futbol/cruzeiro-0SwtclaU/internacional-tSCiHj0I/?mid=' + MID;
+  var aca = location.href.split('?')[0];
+  function intent(url, op) {
+    var u = new URL(url);
+    return 'intent://' + u.host + u.pathname + u.search + '#Intent;scheme=https;package=' + PAQ +
+      ';S.browser_fallback_url=' + encodeURIComponent(aca + '?fallo=' + op) + ';end';
+  }
+  document.getElementById('A').href = intent(COM, 'A');
+  document.getElementById('B').href = intent(CORTO, 'B');
+  document.getElementById('C').href = intent(CL, 'C');
+  document.getElementById('D').href = COM;
+  document.getElementById('E').href = CL;
+  var f = new URLSearchParams(location.search).get('fallo');
+  if (f) {
+    var d = document.getElementById('fallo');
+    d.textContent = 'La opción ' + f + ' NO abrió la app (Android volvió a esta página).';
+    d.hidden = false;
+  }
+</script>
+</body>
+</html>
