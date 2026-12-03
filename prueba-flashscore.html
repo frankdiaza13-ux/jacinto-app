@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Prueba: abrir la app de Flashscore</title>
+<title>Prueba: abrir las apps de Betano y Flashscore</title>
 <style>
   body { font-family: system-ui, sans-serif; margin: 0; padding: 18px; background: #f2f5f3; color: #13201b; }
   h1 { font-size: 20px; margin: 0 0 6px; }
@@ -21,6 +21,14 @@
 <h1>¿Cuál abre la app de Flashscore?</h1>
 <p>Partido de prueba: <b>Cruzeiro vs Internacional</b> (hoy). Toca cada opción y anota cuáles abren la <b>app</b> de
 Flashscore en ese partido. Después de cada una vuelve a esta página.</p>
+<h1 style="margin-top:4px">Betano: ¿cuál abre la app de Betano?</h1>
+<p>Partido de prueba: <b>Coquimbo Unido vs U. de Chile</b> (el link que mandaste). Toca J, K, L y M y dime cuáles abren
+la <b>app</b> de Betano en ese partido.</p>
+<a class="op" id="J" href="#">Opción J<span>Link normal betanosports.com (el que mandaste)</span></a>
+<a class="op" id="K" href="#">Opción K<span>Link normal solo con el código del partido</span></a>
+<a class="op" id="L" href="#">Opción L<span>Pide a Android la app de Betano (com.betano.sportsbook)</span></a>
+<a class="op" id="M" href="#">Opción M<span>Pide a Android la app de Betano (com.kaizengaming.betano)</span></a>
+<h1 style="margin-top:26px">Flashscore (ya probado: G, H e I abren la app)</h1>
 <p><b>Prueba nueva (formato del link que comparte la app):</b> toca G, H e I.</p>
 <a class="op" id="G" href="#">Opción G<span>Pide a Android la app de Flashscore (link compartido .cl)</span></a>
 <a class="op" id="H" href="#">Opción H<span>Link compartido normal (flashscore.cl/r/...)</span></a>
@@ -47,6 +55,17 @@ Flashscore en ese partido. Después de cada una vuelve a esta página.</p>
   document.getElementById('G').href = intent(R_CL, 'G');
   document.getElementById('H').href = R_CL;
   document.getElementById('I').href = intent(R_COM, 'I');
+  var BT = 'https://www.betanosports.com/cuotas-de-partido/coquimbo-unido-universidad-de-chile/96230854/';
+  var BT_COD = 'https://www.betanosports.com/cuotas-de-partido/partido/96230854/';
+  function intentPaq(url, paq, op) {
+    var u = new URL(url);
+    return 'intent://' + u.host + u.pathname + u.search + '#Intent;scheme=https;package=' + paq +
+      ';S.browser_fallback_url=' + encodeURIComponent(aca + '?fallo=' + op) + ';end';
+  }
+  document.getElementById('J').href = BT;
+  document.getElementById('K').href = BT_COD;
+  document.getElementById('L').href = intentPaq(BT, 'com.betano.sportsbook', 'L');
+  document.getElementById('M').href = intentPaq(BT, 'com.kaizengaming.betano', 'M');
   document.getElementById('A').href = intent(COM, 'A');
   document.getElementById('B').href = intent(CORTO, 'B');
   document.getElementById('C').href = intent(CL, 'C');
