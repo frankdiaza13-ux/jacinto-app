@@ -191,7 +191,7 @@ function htmlApuesta(a, hoyStr, ahoraMs) {
     `${a.casa ? ` <span class="casa">${esc(a.casa)}</span>` : ''}${real}${etiqueta}</div>` +
     (meta.length ? `<div class="meta">${meta.join(' · ')}</div>` : '') +
     (res.length ? `<div class="resultado">${res.join(' · ')}</div>` : '') + aviso +
-    htmlLinks(a) + cc + htmlPremium(a) + '</article>';
+    htmlLinks(a, !cerrada && !a.no_apostada && !(Date.parse(a.kickoff) <= (ahoraMs || Date.now()))) + cc + htmlPremium(a) + '</article>';
 }
 
 // v2.1: cambiar la cuota de una apuesta a la que de verdad te dio la casa (solo para que la hoja cuadre con lo real)
@@ -384,7 +384,7 @@ function htmlMercados(d, filtro, ahoraMs) {
       `<div class="m4 nivel-${ex.nivel}"><span aria-hidden="true">${ICONO_NIVEL[ex.nivel] || ''}</span> ${esc(ex.corto)}</div>` +
       `<details class="porque"><summary><span>¿Por qué?</span><span class="flecha" aria-hidden="true">›</span></summary>` +
       `<div class="pq">${htmlPorQue(m, d)}</div></details>` +
-      htmlLinks(m) +
+      htmlLinks(m, !(Date.parse(m.kickoff) <= (ahoraMs || Date.now()))) +
       (anotada ? '<div class="m5"><span class="anotada">✍️ Ya la anotaste</span></div>'
         : puede ? `<div class="m5"><button type="button" class="btn-apostar${ex.nivel === 'veto' || ex.nivel === 'alerta' ? ' riesgo' : ''}" ` +
           `data-apostar="${esc(m.id)}">Apostar igual</button></div>` : '') +
@@ -609,18 +609,37 @@ const urlBusquedaFlashscore = (partido) =>
 const ICONO_AFUERA = '<svg class="ico" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" ' +
   'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/>' +
   '<path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>';
-/** Link al partido en Flashscore bajo un partido (apuesta o mercado). */
-function htmlLinks(a) {
+/** v2.3: el partido en Betano Chile (www.betanosports.com/cuotas-de-partido/<slug>/<código>/). Ese link abre la app
+    de Betano en el partido (probado en Android). Sale del link que anota el bot (OddsPapi) o de su código: con
+    cualquier slug y el código correcto Betano redirige al partido. null si no hay ninguno (no se muestra el botón). */
+const BETANO_CL = 'https://www.betanosports.com/cuotas-de-partido/';
+function urlBetano(a) {
+  let u = null;
+  try { u = new URL(String((a && a.betano) || '')); } catch (e) { u = null; }
+  if (u && u.protocol !== 'https:') u = null;
+  if (u && /(^|[.])betanosports[.]com$/i.test(u.hostname)) return u.href;
+  const partes = u ? u.pathname.split('/').filter(Boolean) : [];
+  const ultimo = partes.length ? partes[partes.length - 1] : '';
+  const id = String((a && a.betano_id) || '').trim() || (/^[0-9]+$/.test(ultimo) ? ultimo : '');
+  if (!/^[0-9]{5,12}$/.test(id)) return null;
+  const slug = partes.length >= 2 && ultimo === id && /^[a-z0-9-]+$/i.test(partes[partes.length - 2])
+    ? partes[partes.length - 2].toLowerCase() : 'partido';
+  return BETANO_CL + slug + '/' + id + '/';
+}
+/** Links bajo un partido (apuesta o mercado): Flashscore siempre; Betano solo si hay link y todavía se puede apostar. */
+function htmlLinks(a, conBetano) {
   if (!a || !a.partido) return '';
+  const bt = conBetano ? urlBetano(a) : null;
   return `<div class="links"><a class="lnk fs" href="${esc(urlBusquedaFlashscore(a.partido))}" target="_blank" rel="noopener" ` +
-    `data-fs="${esc(a.partido)}">Ver en Flashscore ${ICONO_AFUERA}</a></div>`;
+    `data-fs="${esc(a.partido)}">Ver en Flashscore ${ICONO_AFUERA}</a>` +
+    (bt ? `<a class="lnk bt" href="${esc(bt)}" target="_blank" rel="noopener">Apostar en Betano ${ICONO_AFUERA}</a>` : '') + '</div>';
 }
 
 const api = { esc, num, miles, clp, clpCorto, pct, cuota, signoClase, horaChile, fechaChile, fechaCorta, sumarDias, etiquetaHora, hace,
   parseCSV, unirChunks, leerEstado, htmlHero, htmlApuestas, htmlMercados, htmlDias, htmlReglas, htmlProximas, htmlCorridas, estadoRun, conValor,
   htmlHistorial, apostable, yaAnotada, explicarMotivo, pctTxt, htmlPorQue, apuestasActuales, htmlLista, htmlApuesta, ICONO_NIVEL,
   cuotaEditable, infoCambioCuota, FS_BUSCAR, equiposDe, variantesEquipo, equiposFS, coincidencias, elegirPar, urlFlashscore, urlBusquedaFlashscore, midDeHtml, urlConMid, urlCompartidoFS,
-  htmlLinks };
+  htmlLinks, urlBetano };
 raiz.JacintoNucleo = api;
 if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : this);

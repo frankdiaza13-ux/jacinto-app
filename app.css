@@ -313,4 +313,6 @@ dialog.hoja:not([open]) { display: none; }
   border: 1px solid var(--border); background: transparent; color: var(--text); font-size: 13.5px; font-weight: 600; text-decoration: none; }
 .lnk .ico { color: var(--muted); flex: none; }
 .lnk:active { transform: scale(.98); background: var(--surface-2); }
+.lnk.bt { border-color: var(--brand); color: var(--brand); }
+.lnk.bt .ico { color: var(--brand); }
 .apuesta.noap .links { opacity: .6; }
