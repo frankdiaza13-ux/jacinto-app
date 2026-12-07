@@ -220,7 +220,7 @@ function infoCambioCuota(a, c, p) {
     txt = diaria ? (valor ? 'Sigue dentro de lo que acepta la apuesta diaria' : `Ya no la habría jugado como diaria (pedía ≥ ${cuota(cmin)})`)
       : (valor ? `Sigue con valor (Jacinto pedía ≥ ${cuota(cmin)})` : `Con esta cuota ya no tiene valor (Jacinto pedía ≥ ${cuota(cmin)})`);
   } else if (ev !== null && p) {
-    const min = num(exigeEvProps(a.pronostico) ? p.ev_min_props : p.ev_min_principal);
+    const min = evMinimoPara(a.pronostico, p);
     if (min !== null) {
       valor = ev >= min;
       txt = valor ? `Sigue con valor (Jacinto pide EV ${pctTxt(min)} o más)` : `Sin valor con esta cuota (Jacinto pide EV ${pctTxt(min)} o más)`;
@@ -254,6 +254,15 @@ const pctTxt = (s) => { const n = numDe(s); return pct(n, true, n !== null && Ma
  *  los córners totales piden el mismo EV que los mercados principales. */
 function exigeEvProps(pron) {
   return /tarjeta/i.test(pron || '') || /^\s*c[oó]rners de /i.test(pron || '');
+}
+/** v2.3.2 (bot v7.13): EV mínimo (%) que pide Jacinto para este pronóstico. Tarjetas y córners por equipo: el de props;
+ *  córners totales: el principal; el resto: la prueba EV1 si está activa y es más baja que el principal. */
+function evMinimoPara(pron, p) {
+  p = p || {};
+  if (exigeEvProps(pron)) return num(p.ev_min_props);
+  const pri = num(p.ev_min_principal), pr = num(p.ev_min_prueba);
+  if (/c[oó]rner/i.test(pron || '') || pr === null) return pri;
+  return pri === null ? pr : Math.min(pr, pri);
 }
 /** motivo del bot -> {nivel: ok|info|alerta|veto, corto, largo}. m = mercado (pronostico, ev, contexto). */
 function explicarMotivo(motivo, m) {
@@ -498,7 +507,10 @@ function htmlHistorial(d, filtro, nDias) {
 function htmlReglas(d) {
   const p = (d && d.parametros) || {}, li = [];
   if (num(p.ev_min_principal) !== null) {
-    li.push(`Apuesta solo si el <b>EV</b> es ≥ ${pct(p.ev_min_principal)} en mercados principales (1X2, doble oportunidad, goles, ambos marcan) y córners totales` +
+    const pr = num(p.ev_min_prueba), prueba = pr !== null && pr < num(p.ev_min_principal);
+    li.push(`Apuesta solo si el <b>EV</b> es ≥ ${pct(prueba ? pr : p.ev_min_principal)} en mercados principales (1X2, doble oportunidad, goles, ambos marcan)` +
+      (prueba ? ` <i>(prueba EV1 desde el 07-12: las de ${pct(pr)} a ${pct(p.ev_min_principal)} se miden aparte)</i>, ≥ ${pct(p.ev_min_principal)} en` : ' y') +
+      ' córners totales' +
       (num(p.ev_min_props) !== null ? ` y ≥ ${pct(p.ev_min_props)} en córners por equipo${p.tarjetas_pausa ? '' : ' y tarjetas'}` : '') + '.');
     if (p.tarjetas_pausa) li.push('<b>Tarjetas en pausa</b> desde el 07-12: se analizan y se anotan, pero no se apuestan.');
   }
@@ -648,7 +660,7 @@ function htmlLinks(a, conBetano) {
 
 const api = { esc, num, miles, clp, clpCorto, pct, cuota, signoClase, horaChile, fechaChile, fechaCorta, sumarDias, etiquetaHora, hace,
   parseCSV, unirChunks, leerEstado, htmlHero, htmlApuestas, htmlMercados, htmlDias, htmlReglas, htmlProximas, htmlCorridas, estadoRun, conValor,
-  htmlHistorial, apostable, yaAnotada, explicarMotivo, exigeEvProps, pctTxt, htmlPorQue, apuestasActuales, htmlLista, htmlApuesta, ICONO_NIVEL,
+  htmlHistorial, apostable, yaAnotada, explicarMotivo, exigeEvProps, evMinimoPara, pctTxt, htmlPorQue, apuestasActuales, htmlLista, htmlApuesta, ICONO_NIVEL,
   cuotaEditable, infoCambioCuota, FS_BUSCAR, equiposDe, variantesEquipo, equiposFS, coincidencias, elegirPar, urlFlashscore, urlBusquedaFlashscore, midDeHtml, urlConMid, urlCompartidoFS,
   htmlLinks, urlBetano };
 raiz.JacintoNucleo = api;

@@ -2,7 +2,7 @@
    El token de GitHub queda solo en este teléfono (localStorage). */
 (function () {
 'use strict';
-const N = window.JacintoNucleo, VERSION = '2.3.1';
+const N = window.JacintoNucleo, VERSION = '2.3.2';
 // El ID de la hoja NO va en el código (el repo de la app es público y la hoja tiene los picks del VIP):
 // se pega una vez en Ajustes (link completo o solo el ID) o se abre la app con #hoja=<ID>; queda solo en el teléfono.
 const DEF = { owner: 'frankdiaza13-ux', repo: 'jacinto-bot', workflow: 'jacinto_cron.yml', branch: 'main', sheetId: '',
@@ -409,8 +409,8 @@ function actualizarEv() {
   if (!m) return;
   const c = numero($('#inCuota').value), prob = N.num(m.prob), p = (datos && datos.parametros) || {};
   if (prob === null || !c || c <= 1) { el.textContent = ''; el.className = 'nota'; return; }
-  const ev = (prob / 100) * c - 1, props = N.exigeEvProps(m.pronostico);
-  const min = N.num(props ? p.ev_min_props : p.ev_min_principal);
+  const ev = (prob / 100) * c - 1;
+  const min = N.evMinimoPara(m.pronostico, p);
   const conValor = min !== null && ev * 100 >= min;
   el.innerHTML = `EV con esta cuota: <b class="${N.signoClase(ev)}">${N.pct(ev * 100)}</b>` +
     (min === null ? '' : conValor ? (apRiesgo ? ' · los números dan valor, pero ojo con el aviso de arriba' : ' · con esta cuota sí tendría valor ✓')
