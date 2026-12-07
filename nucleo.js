@@ -220,7 +220,7 @@ function infoCambioCuota(a, c, p) {
     txt = diaria ? (valor ? 'Sigue dentro de lo que acepta la apuesta diaria' : `Ya no la habría jugado como diaria (pedía ≥ ${cuota(cmin)})`)
       : (valor ? `Sigue con valor (Jacinto pedía ≥ ${cuota(cmin)})` : `Con esta cuota ya no tiene valor (Jacinto pedía ≥ ${cuota(cmin)})`);
   } else if (ev !== null && p) {
-    const min = num(/c[oó]rner|tarjeta/i.test(a.pronostico || '') ? p.ev_min_props : p.ev_min_principal);
+    const min = num(exigeEvProps(a.pronostico) ? p.ev_min_props : p.ev_min_principal);
     if (min !== null) {
       valor = ev >= min;
       txt = valor ? `Sigue con valor (Jacinto pide EV ${pctTxt(min)} o más)` : `Sin valor con esta cuota (Jacinto pide EV ${pctTxt(min)} o más)`;
@@ -250,16 +250,26 @@ const VETOS = { arbitro_tarjetero: 'el árbitro saca muchas tarjetas', bajas: 'h
   sin_arquero: 'un equipo juega sin su arquero titular', clima: 'hay clima extremo' };
 const numDe = (s) => num(String(s == null ? '' : s).replace(/[−–]/g, '-').replace('+', '').replace(',', '.'));
 const pctTxt = (s) => { const n = numDe(s); return pct(n, true, n !== null && Math.round(n) === n ? 0 : 1); };
+/** v2.3.1 (bot v7.12): ¿se le exige el EV de props (el más alto)? Tarjetas y córners POR EQUIPO ("Córners de X: ...");
+ *  los córners totales piden el mismo EV que los mercados principales. */
+function exigeEvProps(pron) {
+  return /tarjeta/i.test(pron || '') || /^\s*c[oó]rners de /i.test(pron || '');
+}
 /** motivo del bot -> {nivel: ok|info|alerta|veto, corto, largo}. m = mercado (pronostico, ev, contexto). */
 function explicarMotivo(motivo, m) {
   const t = String(motivo || '').trim(), c = (m && m.contexto) || {}, pron = (m && m.pronostico) || '';
-  const props = /c[oó]rner|tarjeta/i.test(pron), tarj = /tarjeta/i.test(pron);
+  const props = exigeEvProps(pron), tarj = /tarjeta/i.test(pron);
   let x;
+  if ((x = t.match(/^tarjetas en pausa\s*\(EV\s*([+\-−]?[\d.,]+)%/i))) {     // v7.12 (07-12)
+    return { nivel: 'info', corto: `Tarjetas en pausa (EV ${pctTxt(x[1])})`,
+      largo: `El modelo de tarjetas le daba valor (EV ${pctTxt(x[1])}), pero desde el 07-12 las tarjetas están en pausa porque ` +
+        'venían perdiendo. Jacinto las sigue anotando para medir si el modelo mejora, sin apostarlas.' };
+  }
   if ((x = t.match(/^EV\s*([+\-−]?[\d.,]+)%\s*(?:>=|≥)\s*([+\-−]?[\d.,]+)%/))) {
     return { nivel: 'ok', corto: `Tiene valor (EV ${pctTxt(x[1])})`,
       largo: tarj
         ? `Betano paga más de lo justo según el modelo de tarjetas v7 (Pinnacle corregido por el árbitro del partido): EV ${pctTxt(x[1])}, y en tarjetas Jacinto pide ${pctTxt(x[2])} o más.`
-        : `Betano paga más de lo justo según la probabilidad real de Pinnacle: EV ${pctTxt(x[1])}, y Jacinto pide ${pctTxt(x[2])} o más${props ? ' en córners y tarjetas' : ''}.` };
+        : `Betano paga más de lo justo según la probabilidad real de Pinnacle: EV ${pctTxt(x[1])}, y Jacinto pide ${pctTxt(x[2])} o más${props ? ' en córners por equipo' : ''}.` };
   }
   if ((x = t.match(/^v7:\s*(.+)$/i))) {     // v7 (30-11): tarjetas que no se pueden calcular con el modelo del árbitro
     const r = x[1];
@@ -287,7 +297,7 @@ function explicarMotivo(motivo, m) {
     const cv = num(c.cuota_valor);
     return { nivel: 'info', corto: `Le falta valor (EV ${pctTxt(x[1])}, pide ${pctTxt(x[2])})`,
       largo: `Betano paga poco para lo probable que es. Jacinto pide al menos ${pctTxt(x[2])} de ventaja` +
-        `${tarj ? ' en tarjetas (con el modelo que corrige a Pinnacle según el árbitro)' : props ? ' en córners, donde Pinnacle es menos preciso' : ''}.` +
+        `${tarj ? ' en tarjetas (con el modelo que corrige a Pinnacle según el árbitro)' : props ? ' en córners por equipo, donde Pinnacle es menos preciso' : ''}.` +
         (cv && cv > 1 ? ` Con cuota ${cuota(cv)} o más sí tendría valor.` : '') };
   }
   if ((x = t.match(/^cuota\s*([\d.,]+)\s*<\s*([\d.,]+)/))) {
@@ -488,8 +498,9 @@ function htmlHistorial(d, filtro, nDias) {
 function htmlReglas(d) {
   const p = (d && d.parametros) || {}, li = [];
   if (num(p.ev_min_principal) !== null) {
-    li.push(`Apuesta solo si el <b>EV</b> es ≥ ${pct(p.ev_min_principal)} en mercados principales (1X2, doble oportunidad, goles, ambos marcan)` +
-      (num(p.ev_min_props) !== null ? ` y ≥ ${pct(p.ev_min_props)} en córners y tarjetas` : '') + '.');
+    li.push(`Apuesta solo si el <b>EV</b> es ≥ ${pct(p.ev_min_principal)} en mercados principales (1X2, doble oportunidad, goles, ambos marcan) y córners totales` +
+      (num(p.ev_min_props) !== null ? ` y ≥ ${pct(p.ev_min_props)} en córners por equipo${p.tarjetas_pausa ? '' : ' y tarjetas'}` : '') + '.');
+    if (p.tarjetas_pausa) li.push('<b>Tarjetas en pausa</b> desde el 07-12: se analizan y se anotan, pero no se apuestan.');
   }
   if (num(p.kelly) !== null) {
     li.push('Monto: Kelly × ' + String(p.kelly).replace('.', ',') +
@@ -637,7 +648,7 @@ function htmlLinks(a, conBetano) {
 
 const api = { esc, num, miles, clp, clpCorto, pct, cuota, signoClase, horaChile, fechaChile, fechaCorta, sumarDias, etiquetaHora, hace,
   parseCSV, unirChunks, leerEstado, htmlHero, htmlApuestas, htmlMercados, htmlDias, htmlReglas, htmlProximas, htmlCorridas, estadoRun, conValor,
-  htmlHistorial, apostable, yaAnotada, explicarMotivo, pctTxt, htmlPorQue, apuestasActuales, htmlLista, htmlApuesta, ICONO_NIVEL,
+  htmlHistorial, apostable, yaAnotada, explicarMotivo, exigeEvProps, pctTxt, htmlPorQue, apuestasActuales, htmlLista, htmlApuesta, ICONO_NIVEL,
   cuotaEditable, infoCambioCuota, FS_BUSCAR, equiposDe, variantesEquipo, equiposFS, coincidencias, elegirPar, urlFlashscore, urlBusquedaFlashscore, midDeHtml, urlConMid, urlCompartidoFS,
   htmlLinks, urlBetano };
 raiz.JacintoNucleo = api;
