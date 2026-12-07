@@ -2,14 +2,14 @@
    El token de GitHub queda solo en este teléfono (localStorage). */
 (function () {
 'use strict';
-const N = window.JacintoNucleo, VERSION = '2.3.2';
+const N = window.JacintoNucleo, VERSION = '2.4.0';
 // El ID de la hoja NO va en el código (el repo de la app es público y la hoja tiene los picks del VIP):
 // se pega una vez en Ajustes (link completo o solo el ID) o se abre la app con #hoja=<ID>; queda solo en el teléfono.
 const DEF = { owner: 'frankdiaza13-ux', repo: 'jacinto-bot', workflow: 'jacinto_cron.yml', branch: 'main', sheetId: '',
   api: 'https://jacinto-premium.jacinto-bot.workers.dev' };   // v1.1: servidor premium (Cloudflare). Con token, los datos salen de ahí y la hoja puede ser privada.
 const idHoja = (t) => { const s = String(t || '').trim(), m = s.match(/\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/); return m ? m[1] : s; };
 const K = { cfg: 'jacinto.cfg', tok: 'jacinto.token', ultimo: 'jacinto.ultimo', seg: 'jacinto.seguimiento', filtro: 'jacinto.filtro2',
-  tab: 'jacinto.tab' };
+  tab: 'jacinto.tab', tema: 'jacinto.tema' };
 const TABS = ['inicio', 'apuestas', 'partidos', 'historial', 'bot'];
 const INPUTS_EXTRA = { motor: 'pinnacle', generar_voz: 'no' }, MAX_SEG_MS = 12 * 60 * 1000;
 const ACCIONES = {
@@ -37,6 +37,18 @@ const cfg = () => {
   return r;
 };
 const token = () => (store.get(K.tok) || '').trim();
+
+// v2.4.0: colores de la app (Ajustes → Colores). '' = el verde original. Valor = color de la barra del sistema.
+const TEMAS = { '': '#0b1712', naranjo: '#111214', azul: '#0b1224' };
+function aplicarTema(t) {
+  if (!Object.prototype.hasOwnProperty.call(TEMAS, t || '')) t = '';
+  if (t) document.documentElement.setAttribute('data-tema', t); else document.documentElement.removeAttribute('data-tema');
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.setAttribute('content', TEMAS[t]);
+  const logo = document.querySelector('.marca img');
+  if (logo) logo.setAttribute('src', t ? 'logo-' + t + '.svg' : 'logo.svg');
+  todos('.tema').forEach((b) => b.setAttribute('aria-checked', String((b.getAttribute('data-tema') || '') === t)));
+}
 
 let ocultas = null;   // ids ocultos en la app premium (null = sin servidor premium)
 let datos = null, ultimaCarga = 0, runs = [], cargando = false, seguimiento = null, accionPendiente = null;
@@ -737,6 +749,12 @@ function refrescar() { cargar(); cargarRuns(); }
 const clic = (sel, fn) => $(sel).addEventListener('click', (e) => { e.preventDefault(); fn(e); });
 function init() {
   if (DEMO) { $('#demoTag').hidden = false; document.title = 'Jacinto (demo)'; }
+  aplicarTema(store.get(K.tema) || '');
+  todos('.tema').forEach((b) => b.addEventListener('click', () => {
+    const t = b.getAttribute('data-tema') || '';
+    store.set(K.tema, t);
+    aplicarTema(t);
+  }));
   todos('button[data-accion]').forEach((b) => b.addEventListener('click', () => pedirAccion(b.getAttribute('data-accion'))));
   todos('.tabbar [data-tab]').forEach((b) => b.addEventListener('click', () => irA(b.getAttribute('data-tab'))));
   irA(tab, true);

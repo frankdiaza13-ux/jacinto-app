@@ -12,6 +12,36 @@
     --warn: #f2c063; --warn-bg: #33270c; --neutral-bg: #1d2b24; --shadow: none; --tab-activa: #173b2d;
   }
 }
+
+/* v2.4.0: colores de la app (Ajustes → Colores). Sin data-tema = el verde original. Se guarda solo en el teléfono. */
+:root[data-tema="naranjo"] {
+  --bg: #f6f4f2; --surface: #fff; --surface-2: #f0ebe6; --text: #1c1917; --muted: #6b625b; --border: #e6dfd8;
+  --brand: #d9480f; --brand-ink: #fff; --neutral-bg: #ece7e2; --tab-activa: #fde3cf; --acento: #f26a1b;
+}
+:root[data-tema="azul"] {
+  --bg: #f2f4f9; --surface: #fff; --surface-2: #e9edf6; --text: #121a2e; --muted: #59627a; --border: #d7ddea;
+  --brand: #1d3f9e; --brand-ink: #fff; --neutral-bg: #e6eaf2; --tab-activa: #dfe6fa; --acento: #c99a2e;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-tema="naranjo"] {
+    --bg: #111214; --surface: #1a1b1f; --surface-2: #232429; --text: #eeeff1; --muted: #a2a5ad; --border: #2d2f35;
+    --brand: #ff7a21; --brand-ink: #1b0b00; --neutral-bg: #222329; --tab-activa: #3b2313; --acento: #ff7a21;
+  }
+  :root[data-tema="azul"] {
+    --bg: #0b1224; --surface: #121b33; --surface-2: #1a2442; --text: #e8ecf6; --muted: #9aa5c0; --border: #243055;
+    --brand: #e0b54a; --brand-ink: #1a1302; --neutral-bg: #1b2443; --tab-activa: #33301f; --acento: #e0b54a;
+  }
+}
+:root[data-tema] .topbar { border-bottom: 2px solid var(--acento); }
+.hoja-in .temas { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 2px; }
+.hoja-in button.tema { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 14px 6px 8px;
+  border-radius: 999px; background: var(--surface); font-size: 14px; }
+.hoja-in button.tema[aria-checked="true"] { border-color: var(--brand); box-shadow: inset 0 0 0 2px var(--brand); }
+.tema i { width: 26px; height: 26px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, .15);
+  background: linear-gradient(135deg, var(--c1) 0 50%, var(--c2) 50% 100%); }
+.tema.t-verde i { --c1: #0f7b5f; --c2: #0b1712; }
+.tema.t-naranjo i { --c1: #f26a1b; --c2: #111214; }
+.tema.t-azul i { --c1: #c99a2e; --c2: #1d3f9e; }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body {
