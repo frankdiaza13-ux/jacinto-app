@@ -16,7 +16,7 @@
 <link rel="icon" type="image/svg+xml" href="logo.svg">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="app.css?v=2.6.0">
+<link rel="stylesheet" href="app.css?v=2.7.0">
 </head>
 <body class="sin-datos">
 <header class="topbar">
@@ -35,6 +35,7 @@
     </button>
   </div>
 </header>
+<div id="ptr" class="ptr" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></div>
 
 <main id="main">
   <div id="aviso" class="aviso" role="alert" hidden></div>
@@ -44,8 +45,11 @@
   </div>
   <p id="edad" class="edad datos" hidden><span id="edadTxt"></span> <button type="button" id="edadBtn" class="link" data-accion="analizar" hidden>Analizar ahora</button></p>
 
-  <section id="cargando" class="card" aria-busy="true">
-    <p class="vacio">Cargando los datos de Jacinto…</p>
+  <section id="cargando" class="card" aria-busy="true" aria-label="Cargando los datos de Jacinto">
+    <div class="sk-fila"><span class="sk sk-l"></span><span class="sk sk-l corto"></span></div>
+    <div class="sk-fila"><span class="sk sk-big"></span><span class="sk sk-big corto"></span></div>
+    <div class="sk-kpis"><span class="sk"></span><span class="sk"></span><span class="sk"></span><span class="sk"></span></div>
+    <p class="vacio sk-txt">Cargando los datos de Jacinto…</p>
   </section>
 
   <section id="vacio" class="card" hidden>
@@ -95,6 +99,7 @@
   <div class="panel datos" id="p-historial" data-panel="historial" role="tabpanel" aria-labelledby="tab-historial" hidden>
     <section class="card" aria-labelledby="tHistorial">
       <h2 class="sec" id="tHistorial">Historial</h2>
+      <div id="calendario" class="calendario" aria-label="Calendario de resultados" hidden></div>
       <div id="chipsHist" class="chips" role="group" aria-label="Filtrar historial"></div>
       <div id="historial"></div>
     </section>
@@ -175,6 +180,10 @@
     <div id="apPorque" class="ap-porque"></div>
     <label for="inCuota">Cuota que te da la casa</label>
     <input id="inCuota" inputmode="decimal" autocomplete="off" placeholder="ej. 1.85">
+    <div id="stakesFila" hidden>
+      <label for="inStakes">Stakes <span id="stakesUnidad" class="muted"></span></label>
+      <div class="stakes"><input type="range" id="inStakes" min="1" max="10" step="1" value="1"><b id="stakesTxt"></b></div>
+    </div>
     <label for="inMonto">Monto (pesos)</label>
     <input id="inMonto" inputmode="numeric" autocomplete="off" placeholder="ej. 5000">
     <p id="apEv" class="nota" role="status"></p>
@@ -262,9 +271,13 @@
   </div>
 </dialog>
 
+<div id="volverBetano" class="volver" role="status" hidden>
+  <span id="volverTxt">¿La apostaste en Betano?</span>
+  <span class="volver-btns"><button type="button" class="link" data-volver-si>Sí, anotarla</button><button type="button" class="link" data-volver-no>No</button></span>
+</div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="nucleo.js?v=2.6.0" defer></script>
-<script src="app.js?v=2.6.0" defer></script>
+<script src="nucleo.js?v=2.7.0" defer></script>
+<script src="app.js?v=2.7.0" defer></script>
 </body>
 </html>

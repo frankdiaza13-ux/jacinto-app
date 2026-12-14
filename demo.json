@@ -267,6 +267,7 @@
   },
   {
    "id": "id1000041120008",
+   "betano_id": "12345678",
    "partido": "Estonia vs Bulgaria",
    "competicion": "UEFA Nations League",
    "kickoff": "2026-11-16T17:00:00Z",
@@ -499,7 +500,9 @@
   "kelly": 0.25,
   "max_pct": 2.0,
   "dia_max_pct": 15.0,
-  "diaria": true
+  "diaria": true,
+  "unidad_pct": 1.0,
+  "banca_montos": 800000
  },
  "_demo_runs": [
   {

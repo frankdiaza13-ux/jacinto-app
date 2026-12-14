@@ -143,6 +143,8 @@ const TRAZOS = {
   corona: '<path d="M3.5 8.5 8 12l4-6.5 4 6.5 4.5-3.5-1.6 10.5H5.1z"/>',
   lapiz: '<path d="M4 20h4L18.5 9.5a2 2 0 0 0 0-2.8l-1.2-1.2a2 2 0 0 0-2.8 0L4 16z"/><path d="m13.3 6.7 4 4"/>',
   volver: '<path d="M4 10h11a5 5 0 0 1 0 10h-4"/><path d="m8 6-4 4 4 4"/>',
+  compartir: '<circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="m8.3 10.7 7.4-4.4M8.3 13.3l7.4 4.4"/>',
+  fuego: '<path d="M12 3.5c.6 3.2 4.5 4.6 4.5 8.6a4.5 4.5 0 0 1-9 0c0-1.6.6-2.8 1.5-3.7.3 1.2 1 2 1.9 2.4-.1-2.8.2-5.3 1.1-7.3z"/>',
   idea: '<path d="M9.5 18h5M10.5 21h3"/><path d="M12 3a6 6 0 0 0-3.9 10.6c.6.5.9 1.2.9 2V16h6v-.4c0-.8.3-1.5.9-2A6 6 0 0 0 12 3z"/>'
 };
 const ico = (n, clase) => `<svg class="ni${clase ? ' ' + clase : ''}" viewBox="0 0 24 24" aria-hidden="true">${TRAZOS[n] || ''}</svg>`;
@@ -155,17 +157,158 @@ function htmlHero(d) {
   const nu = num(h.nulas) || 0, neta = num(b.neta), ini = num(b.inicial);
   const conteo = [plural(num(h.ganadas) || 0, 'ganada', 'ganadas'), plural(num(h.perdidas) || 0, 'perdida', 'perdidas'),
     plural(num(h.pendientes) || 0, 'pendiente', 'pendientes')].concat(nu ? [plural(nu, 'nula', 'nulas')] : []);
-  return `<div class="hero-top"><div class="hero-col"><div class="label">Banca actual</div><div class="big">${clp(b.actual)}</div>` +
+  // v2.7: anillo "cerradas hoy", racha y mini gráfico de la banca; los números grandes llevan data-v para animarlos
+  const cerrHoy = (num(h.ganadas) || 0) + (num(h.perdidas) || 0) + nu, totHoy = cerrHoy + (num(h.pendientes) || 0);
+  const rc = racha(d), pts = serieBanca(d, 30), chispa = htmlSparkline(pts);
+  const rachaHtml = rc && rc.n >= 2 ? `<span class="racha ${rc.estado === 'HIT' ? 'hit' : 'miss'}">${ico('fuego')} ` +
+    `${plural(rc.n, rc.estado === 'HIT' ? 'ganada seguida' : 'perdida seguida', rc.estado === 'HIT' ? 'ganadas seguidas' : 'perdidas seguidas')}</span>` : '';
+  return `<div class="hero-top"><div class="hero-col"><div class="label">Banca actual</div>` +
+    `<div class="big" data-v="${num(b.actual) === null ? '' : num(b.actual)}" data-fmt="clp">${clp(b.actual)}</div>` +
     `<div class="sub ${signoClase(neta)}">${neta === null ? '&nbsp;' : `<span class="nw">${clp(neta, true)}</span> desde el inicio`}` +
     `${ini !== null ? ` <span class="muted">(${clp(ini)})</span>` : ''}</div></div>` +
     `<div class="hero-col der"><div class="label">Hoy${h.fecha ? ' · ' + esc(fechaCorta(h.fecha)) : ''}</div>` +
-    `<div class="big ${signoClase(h.ganancia)}">${clp(h.ganancia, true)}</div><div class="sub">apostado ${clp(h.apostado)}</div></div></div>` +
-    `<div class="conteo">${conteo.join(' · ')}</div><div class="kpis">` +
+    `<div class="big ${signoClase(h.ganancia)}" data-v="${num(h.ganancia) === null ? '' : num(h.ganancia)}" data-fmt="clps">${clp(h.ganancia, true)}</div>` +
+    `<div class="sub">apostado ${clp(h.apostado)}</div></div></div>` +
+    `<div class="pulso"><div class="hoy-anillo">${htmlAnillo(cerrHoy, totHoy)}<div><b>${totHoy ? `${cerrHoy} de ${totHoy} cerradas hoy` : 'Sin apuestas hoy todavía'}</b>` +
+    `<span class="conteo">${conteo.join(' · ')}</span></div></div>${rachaHtml}</div>` +
+    (chispa ? `<div class="chispa-caja">${chispa}<span class="chispa-txt">Banca · últimos ${plural(pts.length, 'día', 'días')}</span></div>` : '') +
+    `<div class="kpis">` +
     kpi('ROI', pct(b.roi_pct), signoClase(b.roi_pct), num(b.cerradas) !== null ? miles(b.cerradas) + ' cerradas' : '') +
     kpi('CLV', pct(b.clv_pct), signoClase(b.clv_pct), num(b.clv_n) !== null ? miles(b.clv_n) + ' medidas' : '') +
     kpi('Acierto', pct(b.acierto_pct, false), '', '') +
     kpi('Caída máx.', clp(b.caida_max), num(b.caida_max) ? 'neg' : '', '') + '</div>' +
     (b.recomendacion ? `<p class="reco">${ico('idea')}<span>${esc(b.recomendacion)}</span></p>` : '');
+}
+
+// v2.7: racha actual (ganadas o perdidas seguidas, sin nulas ni "no apostadas"), de la apuesta más reciente hacia atrás
+function racha(d) {
+  const hoyF = (d && d.hoy && d.hoy.fecha) || '';
+  const l = [].concat((d && d.hoy && Array.isArray(d.hoy.apuestas) ? d.hoy.apuestas : []).map((a) => a && Object.assign({ fecha: hoyF }, a)),
+    d && Array.isArray(d.historial) ? d.historial : [])
+    .filter((a) => a && (a.estado === 'HIT' || a.estado === 'MISS') && !a.no_apostada)
+    .sort((a, b) => String(b.fecha || '').slice(0, 10).localeCompare(String(a.fecha || '').slice(0, 10)) ||
+      String(b.kickoff || '').localeCompare(String(a.kickoff || '')));
+  if (!l.length) return null;
+  let n = 0;
+  for (const a of l) { if (a.estado !== l[0].estado) break; n++; }
+  return { estado: l[0].estado, n };
+}
+/** v2.7: resultado por día (fecha -> {ganancia, n, hit, miss}): el historial, encima lo que manda el bot en "dias" y hoy. */
+function diasResultados(d) {
+  const m = {}, dia = (f) => m[f] || (m[f] = { fecha: f, ganancia: 0, n: 0, hit: 0, miss: 0 });
+  (d && Array.isArray(d.historial) ? d.historial : []).forEach((a) => {
+    if (!a || !a.fecha) return;
+    const x = dia(String(a.fecha).slice(0, 10));
+    x.n++;
+    if (CERRADAS[a.estado] && !a.no_apostada) {
+      x.ganancia += num(a.ganancia) || 0;
+      if (a.estado === 'HIT') x.hit++; else if (a.estado === 'MISS') x.miss++;
+    }
+  });
+  (d && Array.isArray(d.dias) ? d.dias : []).forEach((x) => {
+    if (!x || !x.fecha) return;
+    const y = dia(String(x.fecha).slice(0, 10));
+    y.ganancia = num(x.ganancia) || 0;
+    y.n = num(x.n) || y.n;
+  });
+  const h = d && d.hoy;
+  if (h && h.fecha) {
+    const y = dia(String(h.fecha).slice(0, 10));
+    y.ganancia = num(h.ganancia) || 0;
+    y.hit = num(h.ganadas) || 0;
+    y.miss = num(h.perdidas) || 0;
+    y.n = y.hit + y.miss + (num(h.nulas) || 0) + (num(h.pendientes) || 0);
+    y.hoy = true;
+  }
+  return m;
+}
+/** v2.7: banca al cierre de cada uno de los últimos nDias días con apuestas, reconstruida hacia atrás desde la actual. */
+function serieBanca(d, nDias) {
+  const actual = num(d && d.banca && d.banca.actual);
+  if (actual === null) return [];
+  const dias = Object.keys(diasResultados(d)).sort().slice(-(nDias || 30)), res = diasResultados(d), pts = [];
+  let corre = actual;
+  for (let i = dias.length - 1; i >= 0; i--) {
+    pts.unshift({ fecha: dias[i], banca: corre });
+    corre -= res[dias[i]].ganancia;
+  }
+  return pts;
+}
+function htmlSparkline(pts) {
+  if (!pts || pts.length < 2) return '';
+  const W = 300, H = 56, pad = 4, vals = pts.map((p) => p.banca), lo = Math.min(...vals), hi = Math.max(...vals), rango = (hi - lo) || 1;
+  const x = (i) => (pad + (W - 2 * pad) * i / (pts.length - 1)).toFixed(1);
+  const y = (v) => (pad + (H - 2 * pad) * (1 - (v - lo) / rango)).toFixed(1);
+  const linea = pts.map((p, i) => `${x(i)},${y(p.banca)}`).join(' '), fin = vals[vals.length - 1];
+  return `<svg class="chispa ${fin >= vals[0] ? 'pos' : 'neg'}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" ` +
+    `aria-label="Banca de los últimos ${plural(pts.length, 'día', 'días')}: de ${esc(clp(vals[0]))} a ${esc(clp(fin))}">` +
+    `<polygon class="area" points="${x(0)},${H} ${linea} ${x(pts.length - 1)},${H}"></polygon>` +
+    `<polyline class="traza" points="${linea}"></polyline><circle class="punto" cx="${x(pts.length - 1)}" cy="${y(fin)}" r="3"></circle></svg>`;
+}
+/** v2.7: anillo "cerradas de hoy" (cerr de tot). */
+function htmlAnillo(cerr, tot) {
+  const r = 15.5, c = 2 * Math.PI * r, p = tot ? Math.min(1, cerr / tot) : 0;
+  return `<svg class="anillo${tot && cerr >= tot ? ' listo' : ''}" viewBox="0 0 40 40" aria-hidden="true"><circle class="fondo" cx="20" cy="20" r="${r}"></circle>` +
+    `<circle class="valor" cx="20" cy="20" r="${r}" stroke-dasharray="${(c * p).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 20 20)"></circle>` +
+    `<text x="20" y="24.5" text-anchor="middle">${tot ? `${cerr}/${tot}` : '–'}</text></svg>`;
+}
+// v2.7: calendario del historial (un mes, un cuadrito por día con el resultado)
+const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const mesSumar = (ym, k) => { const [y, m] = String(ym).split('-').map(Number); const t = new Date(Date.UTC(y, m - 1 + k, 1)); return `${t.getUTCFullYear()}-${dos(t.getUTCMonth() + 1)}`; };
+function htmlCalendario(d, ym, diaSel) {
+  const res = diasResultados(d), fechas = Object.keys(res).sort();
+  if (!fechas.length) return { html: '', ym: '' };
+  const hoyStr = (d && d.hoy && d.hoy.fecha) || fechaChile(new Date()), primero = fechas[0].slice(0, 7), ultimo = hoyStr.slice(0, 7);
+  ym = String(ym || '');
+  if (!/^\d{4}-\d{2}$/.test(ym) || ym > ultimo) ym = ultimo;
+  if (ym < primero) ym = primero;
+  const Y = Number(ym.slice(0, 4)), M = Number(ym.slice(5, 7));
+  const nDias = new Date(Date.UTC(Y, M, 0)).getUTCDate(), dow1 = (new Date(Date.UTC(Y, M - 1, 1)).getUTCDay() + 6) % 7;
+  const delMes = fechas.filter((f) => f.slice(0, 7) === ym).map((f) => res[f]);
+  const maxAbs = Math.max(1, ...delMes.map((x) => Math.abs(x.ganancia)));
+  let celdas = '';
+  for (let i = 0; i < dow1; i++) celdas += '<span class="cal-vacio"></span>';
+  for (let dd = 1; dd <= nDias; dd++) {
+    const f = `${ym}-${dos(dd)}`, x = res[f], hoy = f === hoyStr ? ' hoy' : '';
+    if (!x || (!x.n && !x.ganancia)) { celdas += `<span class="cal-dia${f > hoyStr ? ' fut' : ''}${hoy}"><span class="n">${dd}</span></span>`; continue; }
+    const g = x.ganancia, fuerza = Math.abs(g) / maxAbs, nivel = g === 0 ? 0 : fuerza > 0.66 ? 3 : fuerza > 0.33 ? 2 : 1;
+    const cl = g > 0 ? 'pos' + nivel : g < 0 ? 'neg' + nivel : 'cero';
+    celdas += `<button type="button" class="cal-dia ${cl}${f === diaSel ? ' sel' : ''}${hoy}" data-cal-dia="${f}" ` +
+      `aria-label="${esc(fechaCorta(f))}: ${esc(clp(g, true))} en ${esc(plural(x.n, 'apuesta', 'apuestas'))}">` +
+      `<span class="n">${dd}</span><span class="v">${esc(clpCorto(g) || '0')}</span></button>`;
+  }
+  const tot = delMes.reduce((s, x) => s + x.ganancia, 0), nAp = delMes.reduce((s, x) => s + x.n, 0);
+  const w = delMes.reduce((s, x) => s + x.hit, 0), p = delMes.reduce((s, x) => s + x.miss, 0);
+  const html = `<div class="cal-cab"><button type="button" class="cal-nav" data-cal-mes="${mesSumar(ym, -1)}" aria-label="Mes anterior"${ym <= primero ? ' disabled' : ''}>‹</button>` +
+    `<b>${MESES[M - 1]} ${Y}</b><button type="button" class="cal-nav" data-cal-mes="${mesSumar(ym, 1)}" aria-label="Mes siguiente"${ym >= ultimo ? ' disabled' : ''}>›</button></div>` +
+    `<div class="cal-sem" aria-hidden="true">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((s) => `<span>${s}</span>`).join('')}</div><div class="cal-grilla">${celdas}</div>` +
+    `<p class="cal-pie">${MESES[M - 1]}: <b class="${signoClase(tot)}">${clp(tot, true)}</b> en ${plural(nAp, 'apuesta', 'apuestas')}` +
+    `${w || p ? ` · <span class="pos">${w} ✓</span> <span class="neg">${p} ✗</span>` : ''}</p>`;
+  return { html, ym };
+}
+// v2.7: fase de una apuesta para su línea de tiempo (antes / en juego / terminó / cerrada)
+const DURACION_MIN = 112;   // minutos de un partido con descanso y descuento, aproximado
+function faseApuesta(estado, kickoff, ahoraMs) {
+  if (CERRADAS[estado]) return { fase: 'cerrada', texto: '', pct: 1 };
+  const ko = Date.parse(kickoff);
+  if (isNaN(ko)) return null;
+  const ahora = ahoraMs || Date.now(), dif = ko - ahora;
+  if (dif > 0) {
+    const m = Math.round(dif / 60000), h = Math.floor(m / 60);
+    const txt = m < 1 ? 'Empieza ahora' : m < 60 ? `Empieza en ${m} min` : h < 24 ? `Empieza en ${h} h${m % 60 ? ' ' + (m % 60) + ' min' : ''}`
+      : 'Empieza ' + etiquetaHora(kickoff, fechaChile(new Date(ahora)));
+    return { fase: 'antes', texto: txt, pct: 0 };
+  }
+  const min = Math.floor(-dif / 60000);
+  if (min < DURACION_MIN) return { fase: 'juego', texto: `En juego · ${min}' aprox.`, pct: Math.min(1, min / DURACION_MIN) };
+  return { fase: 'fin', texto: estado === 'REVISAR_MANUAL' ? 'Terminó · por revisar a mano' : 'Terminó · esperando el cierre', pct: 1 };
+}
+function htmlLinea(a, ahoraMs) {
+  const f = faseApuesta(a.estado, a.kickoff, ahoraMs);
+  if (!f || f.fase === 'cerrada') return '';
+  return `<div class="linea fase-${f.fase}" data-ko="${esc(a.kickoff)}" data-estado="${esc(a.estado || '')}"><span class="pasos">` +
+    `<i class="on"></i><i class="${f.fase !== 'antes' ? 'on' : ''}"></i><i class="${f.fase === 'fin' ? 'on' : ''}"></i></span>` +
+    `<span class="linea-txt">${esc(f.texto)}</span><span class="barra"><b style="width:${Math.round(f.pct * 100)}%"></b></span></div>`;
 }
 
 const ESTADOS = { HIT: ['Ganada', 'hit'], MISS: ['Perdida', 'miss'], NULO: ['Nula', 'nulo'],
@@ -201,11 +344,15 @@ function htmlApuesta(a, hoyStr, ahoraMs) {
   const hora = a.kickoff ? (a.competicion ? ' · ' : '') + esc(etiquetaHora(a.kickoff, hoyStr)) : '';
   const real = (a.no_apostada ? ' <span class="tipo noap">No apostada</span>' : '') +
     (a.cuota_real ? ' <span class="tipo real">tu cuota</span>' : '');
-  const cc = cuotaEditable(a, ahoraMs) ? `<div class="cc"><button type="button" class="link" data-cc-id="${esc(a.id)}" ` +
-    `data-cc-pron="${esc(a.pronostico)}">${a.no_apostada ? ico('volver') + ' La aposté igual' : ico('lapiz') + ' Cambiar cuota o no apostar'}</button></div>` : '';
-  return `<article class="apuesta e-${e[1]}${a.no_apostada ? ' noap' : ''}"><div class="fila1"><span class="comp">${esc(a.competicion || '')}${hora}</span>` +
+  const k = claveApuesta(a.id, a.pronostico);
+  const cc = `<div class="cc">` + (cuotaEditable(a, ahoraMs) ? `<button type="button" class="link" data-cc-id="${esc(a.id)}" ` +
+    `data-cc-pron="${esc(a.pronostico)}">${a.no_apostada ? ico('volver') + ' La aposté igual' : ico('lapiz') + ' Cambiar cuota o no apostar'}</button>` : '') +
+    (a.pronostico ? `<button type="button" class="link" data-compartir="${esc(k)}">${ico('compartir')} Compartir</button>` : '') + '</div>';   // v2.7
+  return `<article class="apuesta e-${e[1]}${a.no_apostada ? ' noap' : ''}" data-k="${esc(k)}" data-estado="${esc(a.estado || '')}">` +
+    `<div class="fila1"><span class="comp">${esc(a.competicion || '')}${hora}</span>` +
     `<span class="estado ${e[1]}">${esc(e[0])}</span></div><div class="partido">${esc(a.partido || '')}</div>` +
     `<div class="pick"><b>${esc(a.pronostico || '')}</b>${a.casa ? ` <span class="casa">${esc(a.casa)}</span>` : ''}${real}${etiqueta}</div>` +
+    (a.no_apostada ? '' : htmlLinea(a, ahoraMs)) +
     `<div class="cifras">${cifras.join('')}</div>` +
     (meta.length ? `<div class="meta">${meta.join(' · ')}</div>` : '') +
     (res.length ? `<div class="resultado">${res.join(' · ')}</div>` : '') + aviso +
@@ -479,7 +626,7 @@ const diaSemana = (ymd) => { const t = new Date(String(ymd || '').slice(0, 10) +
 const CERRADAS = { HIT: 1, MISS: 1, NULO: 1 };
 const claseHist = (e) => (e === 'HIT' ? 'hit' : e === 'MISS' ? 'miss' : e === 'NULO' ? 'nulo' : 'pend');
 const HFILTROS = [['todas', 'Todas'], ['hit', 'Ganadas'], ['miss', 'Perdidas'], ['pend', 'Por cerrar']];
-function htmlFilaHist(a) {
+function htmlFilaHist(a, i) {
   const e = ESTADOS[a.estado] || [a.estado ? String(a.estado) : 'Pendiente', 'pend'], tipo = String(a.tipo || '').toUpperCase();
   const tag = (a.no_apostada ? ' <span class="tipo noap">No apostada</span>' : '') +
     (tipo === 'MANUAL' ? ' <span class="tipo manual">Manual</span>' : tipo === 'DIARIA' ? ' <span class="tipo diaria">Diaria</span>' : '');
@@ -491,12 +638,15 @@ function htmlFilaHist(a) {
   if (num(a.clv) !== null) info.push(`CLV <span class="${signoClase(a.clv)}">${pct(a.clv)}</span>`);
   const gan = CERRADAS[a.estado] && num(a.ganancia) !== null && !a.no_apostada
     ? `<b class="nw ${signoClase(a.ganancia)}">${clp(a.ganancia, true)}</b>` : '';
-  return `<li class="hfila e-${e[1]}"><div class="h1"><span class="hpart">${esc(a.partido || '')}</span><span class="estado ${e[1]}">${esc(e[0])}</span></div>` +
+  const comp = i == null ? '' : `<button type="button" class="icono-mini" data-compartir-h="${i}" aria-label="Compartir esta apuesta">${ico('compartir')}</button>`;   // v2.7
+  return `<li class="hfila e-${e[1]}"><div class="h1"><span class="hpart">${esc(a.partido || '')}</span><span class="hder2"><span class="estado ${e[1]}">${esc(e[0])}</span>${comp}</span></div>` +
     `<div class="h2">${det.join(' · ')}${tag}</div>` + (info.length || gan ? `<div class="h3"><span>${info.join(' · ')}</span>${gan}</div>` : '') + '</li>';
 }
 /** Historial de apuestas de días anteriores, agrupado por día (del más nuevo al más viejo). */
-function htmlHistorial(d, filtro, nDias) {
-  const todas = (d && Array.isArray(d.historial) ? d.historial : []).filter((a) => a && a.fecha);
+function htmlHistorial(d, filtro, nDias, dia) {
+  const base = d && Array.isArray(d.historial) ? d.historial : [], indice = new Map();
+  base.forEach((a, i) => indice.set(a, i));
+  const todas = base.filter((a) => a && a.fecha);
   if (!todas.length) {
     return { filtro: 'todas', chips: '', mas: false,
       html: `<p class="vacio">${d && Array.isArray(d.historial) ? 'Todavía no hay apuestas de días anteriores.' : 'El historial aparece después de la próxima corrida del bot.'}</p>` };
@@ -504,9 +654,16 @@ function htmlHistorial(d, filtro, nDias) {
   const n = { todas: todas.length, hit: 0, miss: 0, pend: 0 };
   todas.forEach((a) => { const c = claseHist(a.estado); if (c !== 'nulo') n[c]++; });
   if (!HFILTROS.some(([k]) => k === filtro) || !n[filtro]) filtro = 'todas';
+  dia = dia ? String(dia).slice(0, 10) : '';
   const chips = HFILTROS.filter(([k]) => k === 'todas' || n[k]).map(([k, t]) =>
-    `<button type="button" class="chipf${filtro === k ? ' activo' : ''}" data-hfiltro="${k}" aria-pressed="${filtro === k}">${t} <span>${n[k]}</span></button>`).join('');
-  const lista = filtro === 'todas' ? todas : todas.filter((a) => claseHist(a.estado) === filtro);
+    `<button type="button" class="chipf${filtro === k ? ' activo' : ''}" data-hfiltro="${k}" aria-pressed="${filtro === k}">${t} <span>${n[k]}</span></button>`).join('') +
+    (dia ? `<button type="button" class="chipf activo dia" data-hdia-quitar aria-label="Quitar el filtro del día ${esc(fechaCorta(dia))}">${esc(fechaCorta(dia))} ✕</button>` : '');   // v2.7
+  let lista = filtro === 'todas' ? todas : todas.filter((a) => claseHist(a.estado) === filtro);
+  if (dia) lista = lista.filter((a) => String(a.fecha).slice(0, 10) === dia);
+  if (dia && !lista.length) {
+    const hoyF = d && d.hoy && d.hoy.fecha;
+    return { filtro, chips, mas: false, html: `<p class="vacio">${dia === hoyF ? 'Las apuestas de hoy están en la pestaña Apuestas.' : 'Ese día no hay apuestas en el historial.'}</p>` };
+  }
   const grupos = [], pos = {};
   lista.forEach((a) => {
     const f = String(a.fecha).slice(0, 10);
@@ -523,9 +680,9 @@ function htmlHistorial(d, filtro, nDias) {
       `${cerr.length ? ` · <span class="pos">${w} ✓</span> <span class="neg">${p} ✗</span>` : ''}</span><span class="hder">${cerr.length ? `<b class="nw ${signoClase(gan)}">${clp(gan, true)}</b>` : ''}` +
       '<span class="flecha" aria-hidden="true">›</span></span></summary>';
     // abierto: el día más reciente, o todos si estás filtrando (ganadas/perdidas/por cerrar)
-    return `<details class="hgrupo" data-k="h:${esc(g.fecha)}"${i === 0 || filtro !== 'todas' ? ' open' : ''}>${cab}<ul class="hlista">${g.l.map(htmlFilaHist).join('')}</ul></details>`;
+    return `<details class="hgrupo" data-k="h:${esc(g.fecha)}"${i === 0 || filtro !== 'todas' || dia ? ' open' : ''}>${cab}<ul class="hlista">${g.l.map((a) => htmlFilaHist(a, indice.get(a))).join('')}</ul></details>`;
   }).join('');
-  return { filtro, chips, html, mas: grupos.length > nDias };
+  return { filtro, chips, html, mas: grupos.length > nDias && !dia };
 }
 
 function htmlReglas(d) {
@@ -690,7 +847,8 @@ const api = { esc, num, miles, clp, clpCorto, pct, cuota, signoClase, horaChile,
   parseCSV, leerEstado, htmlHero, htmlMercados, htmlDias, htmlReglas, htmlProximas, htmlCorridas, estadoRun,
   htmlHistorial, apostable, yaAnotada, claveApuesta, explicarMotivo, exigeEvProps, esLadoMas, evMinimoPara, pctTxt, htmlPorQue, apuestasActuales, htmlLista, htmlApuesta,
   ICONO_NIVEL, ico, cuotaEditable, infoCambioCuota, FS_BUSCAR, equiposDe, variantesEquipo, equiposFS, coincidencias, elegirPar, urlFlashscore, urlBusquedaFlashscore,
-  midDeHtml, urlCompartidoFS, htmlLinks, urlBetano };
+  midDeHtml, urlCompartidoFS, htmlLinks, urlBetano,
+  racha, diasResultados, serieBanca, htmlSparkline, htmlAnillo, htmlCalendario, mesSumar, faseApuesta, htmlLinea, plural };
 raiz.JacintoNucleo = api;
 if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : this);

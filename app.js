@@ -2,7 +2,7 @@
    El token de GitHub queda solo en este teléfono (localStorage). */
 (function () {
 'use strict';
-const N = window.JacintoNucleo, VERSION = '2.6.0';
+const N = window.JacintoNucleo, VERSION = '2.7.0';
 // El ID de la hoja NO va en el código (el repo de la app es público y la hoja tiene los picks del VIP):
 // se pega una vez en Ajustes (link completo o solo el ID) o se abre la app con #hoja=<ID>; queda solo en el teléfono.
 const DEF = { owner: 'frankdiaza13-ux', repo: 'jacinto-bot', workflow: 'jacinto_cron.yml', branch: 'main', sheetId: '',
@@ -56,6 +56,12 @@ let ocultas = null;   // ids ocultos en la app premium (null = sin servidor prem
 let datos = null, ultimaCarga = 0, runs = [], cargando = false, seguimiento = null, accionPendiente = null;
 let timerSeg = null, timerToast = null, timerChip = null, filtro = store.get(K.filtro) || 'todas';
 let histFiltro = 'todas', histDias = 7, apMercado = null;   // v1.2: historial y apuesta manual
+let histDia = '', calMes = '';   // v2.7: día elegido en el calendario y mes que se muestra
+const estadoVisto = {}, ultimoValor = {};   // v2.7: para el destello al cerrarse una apuesta y las cifras animadas
+let betanoPendiente = null;   // v2.7: partido abierto en Betano desde "Partidos" (para preguntar "¿la apostaste?")
+const reducirMov = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+const esCerrada = (e) => e === 'HIT' || e === 'MISS' || e === 'NULO';
+const vibrar = (p) => { try { if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate(p); } catch (e) { /* nada */ } };
 let ccApuesta = null;   // v2.1: apuesta a la que le cambias la cuota
 const MSG_APUESTA = { enviando: 'Anotando tu apuesta ✓ Tarda ~1 minuto; te llega la confirmación por Telegram.',
   ok: 'Apuesta anotada en tu hoja ✓', error: 'No se anotó la apuesta: te mandé el motivo por Telegram.' };
@@ -234,6 +240,7 @@ function render() {
   $('#cargando').hidden = $('#vacio').hidden = true;
   document.body.classList.remove('sin-datos');
   $('#hero').innerHTML = N.htmlHero(d);
+  animarCifras();
   marcarPremium(d);
   const act = N.apuestasActuales(d), hoyStr = (d.hoy && d.hoy.fecha) || N.fechaChile(new Date());
   $('#abiertas').innerHTML = N.htmlLista(act.abiertas, hoyStr, 'No hay apuestas en juego ahora.' +
@@ -241,6 +248,7 @@ function render() {
   $('#cerradasHoy').innerHTML = N.htmlLista(act.cerradas, hoyStr, 'Ninguna terminó todavía hoy.');
   prepararFS($('#abiertas'));
   observarFS($('#cerradasHoy'));
+  destellos();
   $('#nAbiertas').textContent = act.abiertas.length ? String(act.abiertas.length) : '';
   $('#nCerradasHoy').textContent = act.cerradas.length ? String(act.cerradas.length) : '';
   const badge = $('#badgeApuestas');
@@ -255,16 +263,67 @@ function render() {
   $('#reglas').innerHTML = N.htmlReglas(d);
   $('#proximas').innerHTML = $('#proximasInicio').innerHTML = N.htmlProximas(d);
   if (DEMO) { runs = Array.isArray(d._demo_runs) ? d._demo_runs : []; renderCorridas(); }
+  renderCalendario();
   todos('#main details[data-k]').forEach((x) => { const k = x.getAttribute('data-k'); if (k in abiertos) x.open = abiertos[k]; });
   if (renderizado && y && Math.abs((window.scrollY || 0) - y) > 2) window.scrollTo(0, y);
   renderizado = true;
   ultimoRender = Date.now();
   actualizarPie();
 }
+/** v2.7: los números grandes del resumen suben hasta su valor (desde el valor anterior; la primera vez desde 0). */
+function animarCifras() {
+  todos('#hero .big[data-v]').forEach((el) => {
+    const hasta = N.num(el.getAttribute('data-v')), fmt = el.getAttribute('data-fmt'), final = el.textContent;
+    if (hasta === null) return;
+    const desde = fmt in ultimoValor ? ultimoValor[fmt] : 0;
+    ultimoValor[fmt] = hasta;
+    if (reducirMov || desde === hasta || typeof requestAnimationFrame !== 'function') return;
+    const t0 = performance.now(), dur = 750;
+    const paso = (t) => {
+      const u = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - u, 3), v = desde + (hasta - desde) * e;
+      el.textContent = u >= 1 ? final : (fmt === 'clps' ? N.clp(v, true) : N.clp(v));
+      if (u < 1) requestAnimationFrame(paso);
+    };
+    requestAnimationFrame(paso);
+  });
+}
+/** v2.7: una apuesta que se cerró desde la última vez destella en verde o rojo (y vibra). */
+function destellos() {
+  let vib = false;
+  todos('#abiertas .apuesta[data-k], #cerradasHoy .apuesta[data-k]').forEach((el) => {
+    const k = el.getAttribute('data-k'), e = el.getAttribute('data-estado'), antes = estadoVisto[k];
+    if (antes !== undefined && !esCerrada(antes) && (e === 'HIT' || e === 'MISS')) { el.classList.add(e === 'HIT' ? 'recien-hit' : 'recien-miss'); vib = true; }
+    estadoVisto[k] = e;
+  });
+  if (vib) vibrar([20, 60, 20]);
+}
+/** v2.7: las líneas de tiempo (empieza en…, en juego, terminó) se actualizan solas cada 30 s sin repintar la lista. */
+function actualizarLineas() {
+  const ahora = Date.now();
+  todos('.linea[data-ko]').forEach((el) => {
+    const f = N.faseApuesta(el.getAttribute('data-estado'), el.getAttribute('data-ko'), ahora);
+    if (!f || f.fase === 'cerrada') return;
+    el.className = 'linea fase-' + f.fase;
+    el.querySelector('.linea-txt').textContent = f.texto;
+    el.querySelector('.barra b').style.width = Math.round(f.pct * 100) + '%';
+    const pasos = el.querySelectorAll('.pasos i');
+    if (pasos[1]) pasos[1].className = f.fase !== 'antes' ? 'on' : '';
+    if (pasos[2]) pasos[2].className = f.fase === 'fin' ? 'on' : '';
+  });
+}
+/** v2.7: calendario del historial. */
+function renderCalendario() {
+  if (!datos) return;
+  const r = N.htmlCalendario(datos, calMes, histDia);
+  calMes = r.ym;
+  $('#calendario').innerHTML = r.html;
+  $('#calendario').hidden = !r.html;
+}
 // v2.0: pestañas (abajo, como la app de la casa de apuestas)
 // v2.6: "atrás" del teléfono vuelve a Resumen desde cualquier pestaña (y desde Resumen sale de la app, como en Android);
 // tocar de nuevo la pestaña activa sube al inicio.
-function irA(nuevo, sinScroll, desdeHistorial) {
+// v2.7: dir = 'izq' | 'der' cuando se llega deslizando (la pestaña entra con una animación corta).
+function irA(nuevo, sinScroll, desdeHistorial, dir) {
   if (TABS.indexOf(nuevo) < 0) nuevo = 'inicio';
   if (nuevo === tab && renderizado) {
     if (!sinScroll && !desdeHistorial) window.scrollTo(0, 0);
@@ -285,7 +344,11 @@ function irA(nuevo, sinScroll, desdeHistorial) {
     b.classList.toggle('activo', si);
     b.setAttribute('aria-selected', si ? 'true' : 'false');
   });
-  todos('[data-panel]').forEach((p) => { p.hidden = p.getAttribute('data-panel') !== tab; });
+  todos('[data-panel]').forEach((p) => {
+    p.hidden = p.getAttribute('data-panel') !== tab;
+    p.classList.remove('entra-izq', 'entra-der');
+    if (!p.hidden && dir && !reducirMov) { void p.offsetWidth; p.classList.add(dir === 'izq' ? 'entra-izq' : 'entra-der'); }
+  });
   if (!sinScroll) window.scrollTo(0, scrollTab[tab] || 0);
 }
 function marcarPremium(d) {
@@ -456,7 +519,7 @@ function renderMercados() {
 }
 function renderHistorial() {
   if (!datos) return;
-  const r = N.htmlHistorial(datos, histFiltro, histDias);
+  const r = N.htmlHistorial(datos, histFiltro, histDias, histDia);
   histFiltro = r.filtro;
   $('#chipsHist').innerHTML = r.chips;
   $('#historial').innerHTML = r.html + (r.mas ? '<button type="button" class="mas" data-hmas>Ver días anteriores</button>' : '');
@@ -494,9 +557,40 @@ function abrirApostar(id) {
   $('#btnApOk').classList.toggle('riesgo', apRiesgo);
   $('#inCuota').value = N.num(m.cuota) ? String(m.cuota) : '';
   $('#inMonto').value = String(N.num(p.monto_manual) || N.num(p.min_clp) || 1000);
+  prepararStakes();
   actualizarEv();
   actualizarMonto();
   mostrarDlg($('#dlgApostar'));
+}
+// v2.7: monto con deslizador de stakes (1 stake = unidad_pct de la banca con la que el bot calcula montos; redondeo $500)
+function stakeClp() {
+  const p = (datos && datos.parametros) || {}, b = (datos && datos.banca) || {};
+  const base = N.num(p.banca_montos) || N.num(b.inicial), u = N.num(p.unidad_pct);
+  if (!base || u === 0) return null;
+  return Math.max(1000, Math.round(base * (u === null ? 1 : u) / 100 / 500) * 500);
+}
+function prepararStakes() {
+  const st = stakeClp(), fila = $('#stakesFila');
+  fila.hidden = !st;
+  if (!st) return;
+  $('#stakesUnidad').textContent = `(1 stake = ${N.clp(st)})`;
+  sincronizarStakes();
+}
+const txtStakes = (n) => (Math.round(n * 10) / 10 === 1 ? '1 stake' : String(Math.round(n * 10) / 10).replace('.', ',') + ' stakes');
+function sincronizarStakes() {   // del monto escrito al deslizador (el texto dice lo que hay escrito, aunque no sea un número redondo de stakes)
+  const st = stakeClp();
+  if (!st) return;
+  const monto = pesos($('#inMonto').value) || 0, n = monto / st;
+  $('#inStakes').value = String(Math.max(1, Math.min(10, Math.round(n))));
+  $('#stakesTxt').textContent = monto > 0 ? `${txtStakes(n)} · ${N.clp(monto)}` : 'escribe un monto';
+}
+function moverStakes() {   // del deslizador al monto
+  const st = stakeClp(), n = parseInt($('#inStakes').value, 10) || 1;
+  if (!st) return;
+  $('#inMonto').value = String(n * st);
+  $('#stakesTxt').textContent = `${txtStakes(n)} · ${N.clp(n * st)}`;
+  actualizarMonto();
+  vibrar(8);
 }
 function actualizarEv() {
   const m = apMercado, el = $('#apEv');
@@ -535,6 +629,7 @@ function confirmarApostar() {
   }
   cerrarDlg($('#dlgApostar'));
   apMercado = null;
+  vibrar(15);
   if (DEMO) { toast('Modo demo: no se envió nada a GitHub.'); return; }
   despachar('apostar', { apuesta: JSON.stringify({ id: m.id, pronostico: m.pronostico, cuota: Math.round(c * 100) / 100, monto }) },
     MSG_APUESTA, N.claveApuesta(m.id, m.pronostico));
@@ -572,6 +667,7 @@ function rechazarCuota() {
   if (!a) return;
   cerrarDlg($('#dlgCuota'));
   ccApuesta = null;
+  vibrar(15);
   if (DEMO) { toast('Modo demo: no se envió nada a GitHub.'); return; }
   despachar('apostar', { apuesta: JSON.stringify({ id: a.id, pronostico: a.pronostico, cambiar_cuota: true, rechazar: true }) },
     MSG_RECHAZO);
@@ -591,6 +687,7 @@ function confirmarCuota() {
   if (!a.no_apostada && Math.abs(nueva - (N.num(a.cuota) || 0)) < 0.005) { toast('Es la misma cuota que ya tiene.'); return; }
   cerrarDlg($('#dlgCuota'));
   ccApuesta = null;
+  vibrar(15);
   if (DEMO) { toast('Modo demo: no se envió nada a GitHub.'); return; }
   despachar('apostar', { apuesta: JSON.stringify({ id: a.id, pronostico: a.pronostico, cuota: nueva, cambiar_cuota: true }) },
     MSG_CUOTA);
@@ -778,6 +875,7 @@ function confirmar() {
   const d = $('#dlgConfirmar'), accion = d.getAttribute('data-accion');
   cerrarDlg(d);
   if (!ACCIONES[accion]) return;
+  vibrar(15);
   if (DEMO) toast('Modo demo: no se envió nada a GitHub.');
   else despachar(accion);
 }
@@ -850,7 +948,176 @@ function probarConexion() {
   }).catch((e) => { el.textContent = e.message; el.className = 'nota mal'; });
 }
 
-function refrescar() { cargar(); cargarRuns(); }
+function refrescar() { const p = cargar(); cargarRuns(); return p; }
+
+// v2.7: tarjeta del pick como imagen (1080×1350) para compartir al canal o a WhatsApp
+function colorCss(n, def) { const v = getComputedStyle(document.documentElement).getPropertyValue(n); return (v || def || '').trim() || def; }
+function cargarImagen(src) {
+  return new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
+}
+function partirTexto(ctx, txt, ancho, maxLineas) {
+  const pal = String(txt || '').split(/\s+/), lineas = [];
+  let cur = '';
+  pal.forEach((w) => {
+    const prueba = cur ? cur + ' ' + w : w;
+    if (ctx.measureText(prueba).width <= ancho || !cur) cur = prueba; else { lineas.push(cur); cur = w; }
+  });
+  if (cur) lineas.push(cur);
+  if (lineas.length > maxLineas) { lineas.length = maxLineas; lineas[maxLineas - 1] = lineas[maxLineas - 1].replace(/.{3}$/, '…'); }
+  return lineas;
+}
+function rectRedondo(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+async function dibujarTarjeta(a) {
+  const W = 1080, H = 1350, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d'), F = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+  const col = { bg: colorCss('--bg', '#0b1310'), sup: colorCss('--surface', '#131f19'), txt: colorCss('--text', '#e7efea'), mut: colorCss('--muted', '#9bb0a5'),
+    brand: colorCss('--brand', '#1aa57e'), ink: colorCss('--brand-ink', '#03130d'), pos: colorCss('--pos', '#45d394'), neg: colorCss('--neg', '#ff7d71'),
+    borde: colorCss('--border', '#25372e'), s2: colorCss('--surface-2', '#1a2922') };
+  ctx.fillStyle = col.bg; ctx.fillRect(0, 0, W, H);
+  rectRedondo(ctx, 60, 60, W - 120, H - 120, 48); ctx.fillStyle = col.sup; ctx.fill(); ctx.strokeStyle = col.borde; ctx.lineWidth = 3; ctx.stroke();
+  // cabecera
+  const tema = document.documentElement.getAttribute('data-tema'), logo = await cargarImagen(tema ? 'logo-' + tema + '.svg' : 'logo.svg');
+  if (logo) { try { ctx.drawImage(logo, 110, 112, 96, 96); } catch (e) { /* sin logo */ } }
+  ctx.fillStyle = col.txt; ctx.font = '800 58px ' + F; ctx.textBaseline = 'alphabetic'; ctx.fillText('Jacinto', 230, 180);
+  ctx.fillStyle = col.mut; ctx.font = '600 32px ' + F; ctx.textAlign = 'right';
+  const tipo = String(a.tipo || '').toUpperCase(), cerrada = esCerrada(a.estado);
+  ctx.fillText(tipo === 'MANUAL' ? 'Apuesta manual' : 'Apuesta de valor', W - 110, 150);
+  ctx.fillText(N.fechaCorta(String(a.fecha || N.fechaChile(a.kickoff || new Date()))) + (a.kickoff ? ' · ' + N.horaChile(a.kickoff) : ''), W - 110, 196);
+  ctx.textAlign = 'left';
+  ctx.strokeStyle = col.borde; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(110, 260); ctx.lineTo(W - 110, 260); ctx.stroke();
+  // partido
+  let y = 350;
+  ctx.fillStyle = col.mut; ctx.font = '600 36px ' + F; ctx.fillText(String(a.competicion || ''), 110, y);
+  y += 90;
+  ctx.fillStyle = col.txt; ctx.font = '800 66px ' + F;
+  partirTexto(ctx, a.partido, W - 220, 2).forEach((l) => { ctx.fillText(l, 110, y); y += 82; });
+  // pronóstico en una píldora
+  y += 30;
+  ctx.font = '800 56px ' + F;
+  const lineasP = partirTexto(ctx, a.pronostico, W - 300, 2), altoP = 60 + lineasP.length * 70;
+  rectRedondo(ctx, 110, y - 10, W - 220, altoP, 36); ctx.fillStyle = col.brand; ctx.fill();
+  ctx.fillStyle = col.ink;
+  lineasP.forEach((l, i) => ctx.fillText(l, 150, y + 62 + i * 70));
+  y += altoP + 90;
+  // cifras
+  const cifras = [['Cuota', N.cuota(a.cuota), col.txt]];
+  if (N.num(a.prob) !== null) cifras.push(['Prob. real', N.pct(a.prob, false, 0), col.txt]);
+  if (N.num(a.ev) !== null) cifras.push(['EV', N.pct(a.ev), N.num(a.ev) >= 0 ? col.pos : col.neg]);
+  const st = stakeClp(), stakes = st && N.num(a.apuesta) ? Math.round(N.num(a.apuesta) / st * 2) / 2 : null;
+  if (stakes) cifras.push(['Stake', String(stakes).replace('.', ','), col.txt]);
+  const ancho = (W - 220) / cifras.length;
+  cifras.forEach(([k, v, cc], i) => {
+    const x = 110 + ancho * i;
+    ctx.fillStyle = col.mut; ctx.font = '600 32px ' + F; ctx.fillText(k, x, y);
+    ctx.fillStyle = cc; ctx.font = '800 68px ' + F; ctx.fillText(v, x, y + 80);
+  });
+  y += 180;
+  // resultado o estado
+  let banda = '', colorBanda = col.s2, colorTxt = col.txt;
+  if (cerrada) {
+    const g = N.num(a.ganancia), enStakes = st && g !== null ? Math.round(g / st * 10) / 10 : null;
+    banda = a.estado === 'HIT' ? 'GANADA' : a.estado === 'MISS' ? 'PERDIDA' : 'NULA';
+    if (enStakes !== null && a.estado !== 'NULO') banda += `  ${enStakes > 0 ? '+' : ''}${String(enStakes).replace('.', ',')} stakes`;
+    if (a.marcador) banda += `  ·  ${a.marcador}`;
+    colorBanda = a.estado === 'HIT' ? col.pos : a.estado === 'MISS' ? col.neg : col.s2;
+    colorTxt = a.estado === 'NULO' ? col.txt : col.bg;
+  } else {
+    const f = N.faseApuesta(a.estado, a.kickoff, Date.now());
+    banda = f ? (f.fase === 'antes' ? f.texto : f.fase === 'juego' ? 'En juego' : 'Terminó, esperando el cierre') : 'Pendiente';
+  }
+  rectRedondo(ctx, 110, Math.max(y, 1010), W - 220, 110, 30); ctx.fillStyle = colorBanda; ctx.fill();
+  ctx.fillStyle = colorTxt; ctx.font = '800 44px ' + F; ctx.textAlign = 'center';
+  ctx.fillText(banda, W / 2, Math.max(y, 1010) + 72);
+  ctx.fillStyle = col.mut; ctx.font = '500 28px ' + F;
+  ctx.fillText('Probabilidad real de Pinnacle vs. cuota de la casa  ·  Juega responsable, +18', W / 2, H - 100);
+  ctx.textAlign = 'left';
+  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('No se pudo crear la imagen.'))), 'image/png'));
+}
+async function compartirApuesta(a) {
+  if (!a) return;
+  toast('Armando la imagen…', 2000);
+  let blob;
+  try { blob = await dibujarTarjeta(a); } catch (e) { toast('No se pudo crear la imagen: ' + (e.message || e), 6000); return; }
+  const texto = `${a.partido}\n${a.pronostico} @ ${N.cuota(a.cuota)}`;
+  try {
+    const archivo = new File([blob], 'jacinto-pick.png', { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [archivo] })) { await navigator.share({ files: [archivo], title: 'Jacinto', text: texto }); vibrar(10); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  const url = URL.createObjectURL(blob), el = document.createElement('a');
+  el.href = url; el.download = 'jacinto-pick.png'; document.body.appendChild(el); el.click(); el.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast('Imagen guardada: compártela desde tu galería o descargas.', 5000);
+}
+function apuestaDeClave(k) {
+  const l = N.apuestasActuales(datos);   // las mismas tarjetas que están en pantalla (incluye las por cerrar de días anteriores)
+  return l.abiertas.concat(l.cerradas).filter((a) => a && N.claveApuesta(a.id, a.pronostico) === k)[0] || null;
+}
+// v2.7: al volver de Betano (abierto desde "Partidos" en un partido que se puede anotar), se pregunta si la apostaste
+function marcarBetano(el) {
+  const li = el.closest('.merc'), b = li && li.querySelector('.btn-apostar[data-apostar]');
+  if (!b) { betanoPendiente = null; return; }
+  betanoPendiente = { id: b.getAttribute('data-apostar'), t: Date.now() };
+}
+function preguntarBetano() {
+  const b = betanoPendiente;
+  if (!b || Date.now() - b.t > 10 * 60 * 1000 || Date.now() - b.t < 3000) return;
+  betanoPendiente = null;
+  const m = datos && Array.isArray(datos.mercados) ? datos.mercados.filter((x) => x && x.id === b.id)[0] : null;
+  if (!m || !N.apostable(m) || N.yaAnotada(datos, m) || pendientesSet().has(N.claveApuesta(m.id, m.pronostico))) return;
+  $('#volverTxt').textContent = `¿Apostaste ${m.pronostico} en Betano?`;
+  $('#volverBetano').setAttribute('data-id', m.id);
+  $('#volverBetano').hidden = false;
+  vibrar(10);
+}
+// v2.7: deslizar hacia abajo para actualizar y deslizar a los lados para cambiar de pestaña
+function gestos() {
+  const ptr = $('#ptr'), UMBRAL = 72;
+  let t0 = null, ptrDist = 0, ptrActivo = false;
+  const dialogoAbierto = () => !!document.querySelector('dialog[open]');
+  const ocultarPtr = () => { ptr.classList.remove('listo', 'girando'); ptr.style.transform = ''; ptr.style.opacity = ''; };
+  document.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || dialogoAbierto()) { t0 = null; return; }
+    const t = e.touches[0];
+    t0 = { x: t.clientX, y: t.clientY, ms: Date.now(), el: e.target, arriba: (window.scrollY || 0) <= 0 };
+    ptrDist = 0; ptrActivo = false;
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (!t0 || e.touches.length !== 1) return;
+    const t = e.touches[0], dx = t.clientX - t0.x, dy = t.clientY - t0.y;
+    if (!t0.arriba || Math.abs(dx) > Math.abs(dy) || (window.scrollY || 0) > 0 || (t0.el.closest && t0.el.closest('input[type="range"]'))) return;
+    ptrDist = Math.max(0, Math.min(dy, 140));
+    ptrActivo = ptrDist > 8;
+    if (!ptrActivo) return;
+    ptr.style.opacity = String(Math.min(1, ptrDist / UMBRAL));
+    ptr.style.transform = `translate(-50%, ${ptrDist * 0.6}px) rotate(${ptrDist * 2.5}deg)`;
+    ptr.classList.toggle('listo', ptrDist >= UMBRAL);
+  }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    if (!t0) return;
+    const t = e.changedTouches && e.changedTouches[0], dx = t ? t.clientX - t0.x : 0, dy = t ? t.clientY - t0.y : 0, dur = Date.now() - t0.ms;
+    const inicio = t0;
+    t0 = null;
+    if (ptrActivo) {
+      if (ptrDist >= UMBRAL && !cargando) {
+        ptr.classList.add('girando'); ptr.style.opacity = '1'; ptr.style.transform = 'translate(-50%, 44px)';
+        vibrar(12);
+        Promise.resolve(refrescar()).then(ocultarPtr, ocultarPtr);
+      } else ocultarPtr();
+      return;
+    }
+    // deslizar a los lados: no desde el borde (gesto de atrás del sistema) ni sobre filtros, gráficos o el calendario
+    if (dur > 700 || Math.abs(dx) < 70 || Math.abs(dy) > 50 || inicio.x < 24 || inicio.x > window.innerWidth - 24) return;
+    if (inicio.el.closest && inicio.el.closest('.chips, input, .grafico, .cal-grilla, .chispa-caja, dialog')) return;
+    const i = TABS.indexOf(tab), j = dx < 0 ? i + 1 : i - 1;
+    if (j < 0 || j >= TABS.length) return;
+    irA(TABS[j], false, false, dx < 0 ? 'izq' : 'der');
+  }, { passive: true });
+}
 
 // inicio
 const clic = (sel, fn) => $(sel).addEventListener('click', (e) => { e.preventDefault(); fn(e); });
@@ -891,7 +1158,9 @@ function init() {
   clic('#btnCcNo', () => { ccApuesta = null; cerrarDlg($('#dlgCuota')); });
   clic('#btnCcRechazar', rechazarCuota);
   $('#inCuotaReal').addEventListener('input', actualizarCuota);
-  $('#inMonto').addEventListener('input', actualizarMonto);
+  $('#inMonto').addEventListener('input', () => { actualizarMonto(); sincronizarStakes(); });
+  $('#inStakes').addEventListener('input', moverStakes);
+  gestos();
   $('#chipsHist').addEventListener('click', (e) => {
     const b = e.target.closest && e.target.closest('[data-hfiltro]');
     if (!b) return;
@@ -913,6 +1182,26 @@ function init() {
     if (e.target.closest('[data-abrir-ajustes]')) abrirAjustes();
     if (e.target.closest('[data-reintentar]')) refrescar();
     if (e.target.closest('[data-recargar]')) location.reload();
+    const cm = e.target.closest('[data-cal-mes]');
+    if (cm && !cm.disabled) { calMes = cm.getAttribute('data-cal-mes'); renderCalendario(); }
+    const cd = e.target.closest('[data-cal-dia]');
+    if (cd) {
+      const f = cd.getAttribute('data-cal-dia');
+      if (datos && datos.hoy && f === datos.hoy.fecha) { irA('apuestas'); return; }
+      histDia = histDia === f ? '' : f;
+      renderCalendario();
+      renderHistorial();
+      if (histDia) { const g = $('#historial details[open]'); if (g && g.scrollIntoView) g.scrollIntoView({ block: 'start', behavior: reducirMov ? 'auto' : 'smooth' }); }
+    }
+    if (e.target.closest('[data-hdia-quitar]')) { histDia = ''; renderCalendario(); renderHistorial(); }
+    const sh = e.target.closest('[data-compartir]');
+    if (sh) compartirApuesta(apuestaDeClave(sh.getAttribute('data-compartir')));
+    const shh = e.target.closest('[data-compartir-h]');
+    if (shh && datos && Array.isArray(datos.historial)) compartirApuesta(datos.historial[parseInt(shh.getAttribute('data-compartir-h'), 10)]);
+    const bt = e.target.closest('a.lnk.bt');
+    if (bt) marcarBetano(bt);
+    if (e.target.closest('[data-volver-si]')) { const id = $('#volverBetano').getAttribute('data-id'); $('#volverBetano').hidden = true; if (id) abrirApostar(id); }
+    if (e.target.closest('[data-volver-no]')) $('#volverBetano').hidden = true;
     if (e.target.closest('[data-hmas]')) { histDias += 7; renderHistorial(); }
     const bi = e.target.closest('[data-ir]');
     if (bi) irA(bi.getAttribute('data-ir'));
@@ -935,8 +1224,12 @@ function init() {
   reanudarSeguimiento();
   setInterval(() => { if (document.visibilityState === 'visible') refrescar(); }, 120000);
   setInterval(actualizarPie, 30000);
+  setInterval(actualizarLineas, 30000);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && Date.now() - ultimaCarga > 60000) refrescar();
+    if (document.visibilityState !== 'visible') return;
+    actualizarLineas();
+    preguntarBetano();
+    if (Date.now() - ultimaCarga > 60000) refrescar();
   });
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) {
     // v2.6: cuando entra una versión nueva, el service worker avisa cuál es; si no es la que está corriendo, se ofrece
