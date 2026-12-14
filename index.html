@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#0b1712">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f5f3">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b1712">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -15,7 +16,7 @@
 <link rel="icon" type="image/svg+xml" href="logo.svg">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="app.css?v=2.6.0">
 </head>
 <body class="sin-datos">
 <header class="topbar">
@@ -25,14 +26,23 @@
     <span id="demoTag" class="tag" hidden>DEMO</span>
   </div>
   <div class="topacciones">
-    <a id="chipCorrida" class="chip" target="_blank" rel="noopener" hidden></a>
-    <button type="button" id="btnRefrescar" class="icono" aria-label="Actualizar datos" title="Actualizar">⟳</button>
-    <button type="button" id="btnAjustes" class="icono" aria-label="Ajustes" title="Ajustes">⚙</button>
+    <span id="estadoCorrida" role="status" aria-live="polite"><a id="chipCorrida" class="chip" target="_blank" rel="noopener" hidden></a></span>
+    <button type="button" id="btnRefrescar" class="icono" aria-label="Actualizar datos" title="Actualizar">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+    </button>
+    <button type="button" id="btnAjustes" class="icono" aria-label="Ajustes" title="Ajustes">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
   </div>
 </header>
 
 <main id="main">
   <div id="aviso" class="aviso" role="alert" hidden></div>
+  <div id="nuevaVersion" class="aviso nueva" role="status" hidden>
+    <span>Hay una versión nueva de la app.</span>
+    <button type="button" class="link" data-recargar>Actualizar</button>
+  </div>
+  <p id="edad" class="edad datos" hidden><span id="edadTxt"></span> <button type="button" id="edadBtn" class="link" data-accion="analizar" hidden>Analizar ahora</button></p>
 
   <section id="cargando" class="card" aria-busy="true">
     <p class="vacio">Cargando los datos de Jacinto…</p>
@@ -44,7 +54,7 @@
   </section>
 
   <!-- 1. Resumen -->
-  <div class="panel datos" id="p-inicio" data-panel="inicio">
+  <div class="panel datos" id="p-inicio" data-panel="inicio" role="tabpanel" aria-labelledby="tab-inicio">
     <section id="hero" class="card hero" aria-label="Banca y resultado de hoy"></section>
     <section class="card atajos" aria-label="Atajos">
       <button type="button" class="atajo" data-ir="apuestas"><span class="at-n" id="atAbiertas">0</span><span class="at-t">en juego</span></button>
@@ -59,7 +69,7 @@
   </div>
 
   <!-- 2. Apuestas actuales -->
-  <div class="panel datos" id="p-apuestas" data-panel="apuestas" hidden>
+  <div class="panel datos" id="p-apuestas" data-panel="apuestas" role="tabpanel" aria-labelledby="tab-apuestas" hidden>
     <section class="card" aria-labelledby="tAbiertas">
       <h2 class="sec" id="tAbiertas">En juego <span id="nAbiertas" class="cuenta"></span></h2>
       <div id="abiertas"></div>
@@ -71,7 +81,7 @@
   </div>
 
   <!-- 3. Partidos revisados (¿por qué? y apostar igual) -->
-  <div class="panel datos" id="p-partidos" data-panel="partidos" hidden>
+  <div class="panel datos" id="p-partidos" data-panel="partidos" role="tabpanel" aria-labelledby="tab-partidos" hidden>
     <section class="card" aria-labelledby="tMercados">
       <h2 class="sec" id="tMercados">Partidos que revisó Jacinto</h2>
       <p class="nota intro">Toca <b>¿Por qué?</b> para ver cómo decidió cada partido. Si no lo apostó y tú quieres jugarlo igual, usa
@@ -82,7 +92,7 @@
   </div>
 
   <!-- 4. Historial -->
-  <div class="panel datos" id="p-historial" data-panel="historial" hidden>
+  <div class="panel datos" id="p-historial" data-panel="historial" role="tabpanel" aria-labelledby="tab-historial" hidden>
     <section class="card" aria-labelledby="tHistorial">
       <h2 class="sec" id="tHistorial">Historial</h2>
       <div id="chipsHist" class="chips" role="group" aria-label="Filtrar historial"></div>
@@ -91,13 +101,16 @@
   </div>
 
   <!-- 5. Bot -->
-  <div class="panel" id="p-bot" data-panel="bot" hidden>
+  <div class="panel" id="p-bot" data-panel="bot" role="tabpanel" aria-labelledby="tab-bot" hidden>
     <section class="card" aria-labelledby="tAcciones">
       <h2 class="sec" id="tAcciones">Ordenarle a Jacinto</h2>
       <div class="acciones-in">
-        <button type="button" data-accion="analizar" class="principal"><span class="ico" aria-hidden="true">🔍</span>Analizar</button>
-        <button type="button" data-accion="cerrar"><span class="ico" aria-hidden="true">🌙</span>Cerrar día</button>
-        <button type="button" data-accion="resumen"><span class="ico" aria-hidden="true">📊</span>Resumen</button>
+        <button type="button" data-accion="analizar" class="principal">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>Analizar</button>
+        <button type="button" data-accion="cerrar">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>Cerrar día</button>
+        <button type="button" data-accion="resumen">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>Resumen</button>
       </div>
     </section>
     <section class="card" aria-labelledby="tCorridas">
@@ -112,7 +125,7 @@
       </details>
     </section>
     <section class="card">
-      <button type="button" class="fila-boton" data-abrir-ajustes><span>⚙ Ajustes (token, hoja, repositorio)</span><span class="flecha" aria-hidden="true">›</span></button>
+      <button type="button" class="fila-boton" data-abrir-ajustes><span>Ajustes (token, hoja, repositorio)</span><span class="flecha" aria-hidden="true">›</span></button>
     </section>
     <footer id="pie" class="pie"></footer>
   </div>
@@ -120,24 +133,24 @@
 
 <nav class="tabbar" aria-label="Secciones">
   <div class="tabbar-in" role="tablist">
-    <button type="button" role="tab" data-tab="inicio" aria-controls="p-inicio">
+    <button type="button" role="tab" id="tab-inicio" data-tab="inicio" aria-controls="p-inicio">
       <span class="tb-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9v11h13V9"/><path d="M10 20v-5.5h4V20"/></svg></span>
       <span class="tb-txt">Resumen</span>
     </button>
-    <button type="button" role="tab" data-tab="apuestas" aria-controls="p-apuestas">
+    <button type="button" role="tab" id="tab-apuestas" data-tab="apuestas" aria-controls="p-apuestas">
       <span class="tb-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5V9a3 3 0 0 0 0 6v2.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5V15a3 3 0 0 0 0-6Z"/><path d="M14.5 5.5v2M14.5 11v2M14.5 16.5v2"/></svg>
         <span id="badgeApuestas" class="tb-badge" hidden></span></span>
       <span class="tb-txt">Apuestas</span>
     </button>
-    <button type="button" role="tab" data-tab="partidos" aria-controls="p-partidos">
+    <button type="button" role="tab" id="tab-partidos" data-tab="partidos" aria-controls="p-partidos">
       <span class="tb-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m12 8.2 3.1 2.3-1.2 3.6h-3.8l-1.2-3.6Z"/><path d="M12 8.2V3.6M15.1 10.5l4.3-1.4M13.9 14.1l2.6 3.7M10.1 14.1l-2.6 3.7M8.9 10.5 4.6 9.1"/></svg></span>
       <span class="tb-txt">Partidos</span>
     </button>
-    <button type="button" role="tab" data-tab="historial" aria-controls="p-historial">
+    <button type="button" role="tab" id="tab-historial" data-tab="historial" aria-controls="p-historial">
       <span class="tb-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.8 12a8.2 8.2 0 1 0 2.4-5.8"/><path d="M3.5 3.8v3.7h3.7"/><path d="M12 7.5V12l3 2"/></svg></span>
       <span class="tb-txt">Historial</span>
     </button>
-    <button type="button" role="tab" data-tab="bot" aria-controls="p-bot">
+    <button type="button" role="tab" id="tab-bot" data-tab="bot" aria-controls="p-bot">
       <span class="tb-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="7.5" width="15" height="11.5" rx="3"/><path d="M12 4v3.5"/><circle cx="12" cy="3.6" r=".9"/><circle cx="9.3" cy="12.6" r="1.1"/><circle cx="14.7" cy="12.6" r="1.1"/><path d="M9.5 16h5M2.5 12v3M21.5 12v3"/></svg></span>
       <span class="tb-txt">Bot</span>
     </button>
@@ -189,7 +202,7 @@
     <div id="ccRechazoFila" class="cc-rechazo">
       <p class="nota">¿No la apostaste? Márcala y sale de tu banca (monto $0). Como ya salió en el VIP, sigue en el
         historial de tus clientes.</p>
-      <button type="button" id="btnCcRechazar" class="peligro">🚫 No la aposté</button>
+      <button type="button" id="btnCcRechazar" class="peligro">No la aposté</button>
     </div>
     <div class="botones fin">
       <button type="button" id="btnCcNo">Cancelar</button>
@@ -203,7 +216,7 @@
     <h2 id="tAjustes" tabindex="-1" autofocus>Ajustes</h2>
     <p id="ajNota" class="nota destacada" hidden></p>
 
-    <label id="lTemas">Colores de la app</label>
+    <p id="lTemas" class="lbl">Colores de la app</p>
     <div class="temas" role="radiogroup" aria-labelledby="lTemas">
       <button type="button" class="tema t-verde" data-tema="" role="radio" aria-checked="false"><i aria-hidden="true"></i>Verde</button>
       <button type="button" class="tema t-naranjo" data-tema="naranjo" role="radio" aria-checked="false"><i aria-hidden="true"></i>Naranjo</button>
@@ -251,7 +264,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="nucleo.js" defer></script>
-<script src="app.js" defer></script>
+<script src="nucleo.js?v=2.6.0" defer></script>
+<script src="app.js?v=2.6.0" defer></script>
 </body>
 </html>

@@ -1,17 +1,30 @@
 /* Jacinto: guarda la app para abrir sin señal. Nunca guarda Google Sheets ni GitHub (otro origen). */
-var CACHE = 'jacinto-v13';
-var CASCARA = ['./', './index.html', './app.css', './nucleo.js', './app.js', './manifest.webmanifest',
+var VERSION = '2.6.0', CACHE = 'jacinto-v15';
+var CASCARA = ['./', './index.html', './app.css?v=' + VERSION, './nucleo.js?v=' + VERSION, './app.js?v=' + VERSION, './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './logo.svg',
   './logo-naranjo.svg', './logo-azul.svg'];
 
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(CASCARA); }).then(function () { return self.skipWaiting(); }));
+  // v2.6: todo se baja de la red (saltando la copia del navegador) para que la versión nueva entre completa
+  e.waitUntil(caches.open(CACHE).then(function (c) {
+    return Promise.all(CASCARA.map(function (u) {
+      return fetch(new Request(u, { cache: 'reload' })).then(function (r) {
+        if (!r.ok) throw new Error('No se pudo guardar ' + u);
+        return c.put(u, r);
+      });
+    }));
+  }).then(function () { return self.skipWaiting(); }));
 });
 
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (ks) {
     return Promise.all(ks.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
-  }).then(function () { return self.clients.claim(); }));
+  }).then(function () { return self.clients.claim(); }).then(function () {
+    // v2.6: le avisa a la app abierta qué versión llegó; si no es la que está corriendo, la app ofrece recargar
+    return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (cs) {
+      cs.forEach(function (c) { c.postMessage({ tipo: 'version', v: VERSION }); });
+    });
+  }));
 });
 
 function guardar(req, resp) {

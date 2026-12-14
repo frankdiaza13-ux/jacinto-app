@@ -110,7 +110,6 @@ function parseCSV(txt) {
   return filas;
 }
 const trozos = (txt) => parseCSV(txt).map((f) => (f[0] == null ? '' : f[0]));
-const unirChunks = (txt) => trozos(txt).join('');
 const esEstado = (d) => !!d && typeof d === 'object' && !Array.isArray(d) && d.v != null;
 /** {ok, data} o {ok:false, tipo: privada|gviz|vacia|corrupta} */
 function leerEstado(txt) {
@@ -134,6 +133,20 @@ function leerEstado(txt) {
   }
 }
 
+// v2.6: íconos de línea (sin emojis: se ven igual en todos los teléfonos y toman el color del texto)
+const TRAZOS = {
+  ok: '<circle cx="12" cy="12" r="9"/><path d="m8.3 12.4 2.4 2.4 5-5.2"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.8h.01"/>',
+  alerta: '<path d="M12 3.6 21.6 20H2.4z"/><path d="M12 10v4.2"/><path d="M12 17.3h.01"/>',
+  veto: '<circle cx="12" cy="12" r="9"/><path d="m5.8 5.8 12.4 12.4"/>',
+  nuevo: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6.2 6.2l2.6 2.6M15.2 15.2l2.6 2.6M6.2 17.8l2.6-2.6M15.2 8.8l2.6-2.6"/>',
+  corona: '<path d="M3.5 8.5 8 12l4-6.5 4 6.5 4.5-3.5-1.6 10.5H5.1z"/>',
+  lapiz: '<path d="M4 20h4L18.5 9.5a2 2 0 0 0 0-2.8l-1.2-1.2a2 2 0 0 0-2.8 0L4 16z"/><path d="m13.3 6.7 4 4"/>',
+  volver: '<path d="M4 10h11a5 5 0 0 1 0 10h-4"/><path d="m8 6-4 4 4 4"/>',
+  idea: '<path d="M9.5 18h5M10.5 21h3"/><path d="M12 3a6 6 0 0 0-3.9 10.6c.6.5.9 1.2.9 2V16h6v-.4c0-.8.3-1.5.9-2A6 6 0 0 0 12 3z"/>'
+};
+const ico = (n, clase) => `<svg class="ni${clase ? ' ' + clase : ''}" viewBox="0 0 24 24" aria-hidden="true">${TRAZOS[n] || ''}</svg>`;
+
 // HTML
 const kpi = (nombre, valor, clase, nota) =>
   `<div class="kpi"><span>${esc(nombre)}</span><b class="${clase}">${valor}</b>${nota ? `<small>${esc(nota)}</small>` : ''}</div>`;
@@ -152,7 +165,7 @@ function htmlHero(d) {
     kpi('CLV', pct(b.clv_pct), signoClase(b.clv_pct), num(b.clv_n) !== null ? miles(b.clv_n) + ' medidas' : '') +
     kpi('Acierto', pct(b.acierto_pct, false), '', '') +
     kpi('Caída máx.', clp(b.caida_max), num(b.caida_max) ? 'neg' : '', '') + '</div>' +
-    (b.recomendacion ? `<p class="reco"><span aria-hidden="true">💡 </span>${esc(b.recomendacion)}</p>` : '');
+    (b.recomendacion ? `<p class="reco">${ico('idea')}<span>${esc(b.recomendacion)}</span></p>` : '');
 }
 
 const ESTADOS = { HIT: ['Ganada', 'hit'], MISS: ['Perdida', 'miss'], NULO: ['Nula', 'nulo'],
@@ -160,35 +173,40 @@ const ESTADOS = { HIT: ['Ganada', 'hit'], MISS: ['Perdida', 'miss'], NULO: ['Nul
 /** Fila "👑 premium" (solo si la app está conectada al servidor premium): visible u oculta para tus clientes. */
 function htmlPremium(a) {
   if (typeof a.premium !== 'boolean' || !a.id) return '';
-  return `<div class="prem${a.premium ? '' : ' oculta'}"><span>👑 ${a.premium ? 'Visible para tus clientes premium' : 'Oculta en premium'}</span>` +
+  return `<div class="prem${a.premium ? '' : ' oculta'}"><span>${ico('corona')} ${a.premium ? 'Visible para tus clientes premium' : 'Oculta en premium'}</span>` +
     `<button type="button" class="link" data-premium="${esc(a.id)}" data-oculto="${a.premium ? '1' : '0'}">${a.premium ? 'Ocultar' : 'Mostrar'}</button></div>`;
 }
 function htmlApuesta(a, hoyStr, ahoraMs) {
   const tipo = String(a.tipo || '').toUpperCase(), e = ESTADOS[a.estado] || [a.estado ? String(a.estado) : 'Pendiente', 'pend'];
   const cerrada = a.estado === 'HIT' || a.estado === 'MISS' || a.estado === 'NULO';
+  // v2.6: cuota, monto, resultado, prob y EV como cifras grandes (antes iban en una línea de texto chico)
+  const cifra = (k, v, cl) => `<span class="cf"><small>${esc(k)}</small><b class="${cl || ''}">${v}</b></span>`;
+  const cifras = [cifra('Cuota', cuota(a.cuota))];
+  if (a.no_apostada) cifras.push(cifra('Monto', '$0', 'muted'));
+  else if (num(a.apuesta) !== null) cifras.push(cifra('Monto', clp(a.apuesta)));
+  if (cerrada && !a.no_apostada && num(a.ganancia) !== null) cifras.push(cifra('Resultado', clp(a.ganancia, true), signoClase(a.ganancia)));
+  if (num(a.prob) !== null) cifras.push(cifra('Prob.', pct(a.prob, false, 0)));
+  if (num(a.ev) !== null) cifras.push(cifra('EV', pct(a.ev), signoClase(a.ev)));
   const meta = [], res = [];
-  if (num(a.prob) !== null) meta.push('Prob. ' + pct(a.prob, false, 0));
-  if (num(a.ev) !== null) meta.push(`EV <b class="${signoClase(a.ev)}">${pct(a.ev)}</b>`);
-  if (a.no_apostada) meta.push('<b>No la apostaste</b> (no cuenta en tu banca)');
-  else if (num(a.apuesta) !== null) meta.push(`Apuesta <b>${clp(a.apuesta)}</b>`);
-  if (num(a.cuota_min) !== null) meta.push('mín. @' + cuota(a.cuota_min));
-  if (a.marcador) res.push(esc(a.marcador));
-  if (num(a.ganancia) !== null && !a.no_apostada && (cerrada || num(a.ganancia) !== 0)) res.push(`<b class="${signoClase(a.ganancia)}">${clp(a.ganancia, true)}</b>`);
+  if (a.no_apostada) meta.push('<b>No la apostaste</b>: no cuenta en tu banca');
+  if (num(a.cuota_min) !== null && !cerrada) meta.push('tiene valor desde @' + cuota(a.cuota_min));
+  if (a.marcador) res.push('Marcador ' + esc(a.marcador));
+  if (!cerrada && num(a.ganancia) !== null && !a.no_apostada && num(a.ganancia) !== 0) res.push(`<b class="${signoClase(a.ganancia)}">${clp(a.ganancia, true)}</b>`);
   if (num(a.clv) !== null) res.push(`CLV <span class="${signoClase(a.clv)}">${pct(a.clv)}</span>`);
   const etiqueta = tipo === 'DIARIA' ? ' <span class="tipo diaria">Diaria · sin valor, stake mínimo</span>'
     : tipo === 'MANUAL' ? ' <span class="tipo manual">Manual · elegida por ti</span>'
     : tipo === 'VALOR' ? ' <span class="tipo valor">Valor</span>' : '';
-  const aviso = a.estimada && !cerrada && !a.no_apostada ? `<div class="alerta"><span aria-hidden="true">⚠️ </span>Cuota de un feed atrasado: verifica en ${esc(a.casa || 'la casa')}` +
-    `${num(a.cuota_min) !== null ? ' que pague ≥ ' + cuota(a.cuota_min) : ' la cuota'} antes de apostar.</div>` : '';
+  const aviso = a.estimada && !cerrada && !a.no_apostada ? `<div class="alerta">${ico('alerta')}<span>Cuota de un feed atrasado: verifica en ${esc(a.casa || 'la casa')}` +
+    `${num(a.cuota_min) !== null ? ' que pague ≥ ' + cuota(a.cuota_min) : ' la cuota'} antes de apostar.</span></div>` : '';
   const hora = a.kickoff ? (a.competicion ? ' · ' : '') + esc(etiquetaHora(a.kickoff, hoyStr)) : '';
   const real = (a.no_apostada ? ' <span class="tipo noap">No apostada</span>' : '') +
     (a.cuota_real ? ' <span class="tipo real">tu cuota</span>' : '');
   const cc = cuotaEditable(a, ahoraMs) ? `<div class="cc"><button type="button" class="link" data-cc-id="${esc(a.id)}" ` +
-    `data-cc-pron="${esc(a.pronostico)}">${a.no_apostada ? '↩️ La aposté igual' : '✏️ Cambiar cuota o no apostar'}</button></div>` : '';
+    `data-cc-pron="${esc(a.pronostico)}">${a.no_apostada ? ico('volver') + ' La aposté igual' : ico('lapiz') + ' Cambiar cuota o no apostar'}</button></div>` : '';
   return `<article class="apuesta e-${e[1]}${a.no_apostada ? ' noap' : ''}"><div class="fila1"><span class="comp">${esc(a.competicion || '')}${hora}</span>` +
     `<span class="estado ${e[1]}">${esc(e[0])}</span></div><div class="partido">${esc(a.partido || '')}</div>` +
-    `<div class="pick"><b>${esc(a.pronostico || '')}</b> <span class="cuota">@ ${cuota(a.cuota)}</span>` +
-    `${a.casa ? ` <span class="casa">${esc(a.casa)}</span>` : ''}${real}${etiqueta}</div>` +
+    `<div class="pick"><b>${esc(a.pronostico || '')}</b>${a.casa ? ` <span class="casa">${esc(a.casa)}</span>` : ''}${real}${etiqueta}</div>` +
+    `<div class="cifras">${cifras.join('')}</div>` +
     (meta.length ? `<div class="meta">${meta.join(' · ')}</div>` : '') +
     (res.length ? `<div class="resultado">${res.join(' · ')}</div>` : '') + aviso +
     htmlLinks(a, !cerrada && !a.no_apostada && !(Date.parse(a.kickoff) <= (ahoraMs || Date.now()))) + cc + htmlPremium(a) + '</article>';
@@ -229,21 +247,7 @@ function infoCambioCuota(a, c, p) {
   if (txt) filas.push(`<span class="${valor ? 'pos' : 'neg'}">${valor ? '✓' : '✗'} ${esc(txt)}</span>`);
   return { ok: true, valor, html: filas.map((f) => `<div>${f}</div>`).join('') };
 }
-function htmlApuestas(d) {
-  d = d || {};
-  const h = d.hoy || {}, lista = Array.isArray(h.apuestas) ? h.apuestas.filter(Boolean) : [];
-  if (!lista.length) {
-    return '<p class="vacio">Hoy no hay apuestas todavía.' + (d.parametros && d.parametros.diaria
-      ? ' Si no aparece valor, en la última revisión del día Jacinto hará la apuesta diaria con monto mínimo.' : '') + '</p>';
-  }
-  const orden = (e) => (!e || e === 'Pendiente' ? 0 : e === 'REVISAR_MANUAL' ? 1 : 2);
-  lista.sort((a, b) => orden(a.estado) - orden(b.estado) || String(a.kickoff || '').localeCompare(String(b.kickoff || '')));
-  const hoyStr = h.fecha || fechaChile(new Date());
-  return lista.map((a) => htmlApuesta(a, hoyStr)).join('');
-}
-
 const MERC = { APUESTA: ['Apostado', 'apuesta'], SIN_VALOR: ['Descartado', 'sinvalor'], SIN_CUOTAS: ['Sin cuotas', 'sincuotas'] };
-const conValor = (m) => m.estado === 'APUESTA' || (num(m.ev) !== null && num(m.ev) > 0);
 
 // v2.0: el "¿por qué?" de cada partido, en palabras simples
 const VETOS = { arbitro_tarjetero: 'el árbitro saca muchas tarjetas', bajas: 'hay bajas importantes', rotacion: 'un equipo va a rotar titulares',
@@ -255,14 +259,22 @@ const pctTxt = (s) => { const n = numDe(s); return pct(n, true, n !== null && Ma
 function exigeEvProps(pron) {
   return /tarjeta/i.test(pron || '') || /^\s*c[oó]rners de /i.test(pron || '');
 }
+/** ¿Es una línea "Más de"? (v2.5, bot v7.15: piden su propio EV mínimo porque vienen rindiendo peor que las "Menos de") */
+const esLadoMas = (pron) => /\bM[aá]s de\b/i.test(pron || '');
 /** v2.3.2 (bot v7.13): EV mínimo (%) que pide Jacinto para este pronóstico. Tarjetas y córners por equipo: el de props;
- *  córners totales: el principal; el resto: la prueba EV1 si está activa y es más baja que el principal. */
+ *  córners totales: el principal; el resto: la prueba EV1 si está activa y es más baja que el principal.
+ *  v2.5 (bot v7.15): cualquier "Más de" pide al menos ev_min_mas. */
 function evMinimoPara(pron, p) {
   p = p || {};
-  if (exigeEvProps(pron)) return num(p.ev_min_props);
-  const pri = num(p.ev_min_principal), pr = num(p.ev_min_prueba);
-  if (/c[oó]rner/i.test(pron || '') || pr === null) return pri;
-  return pri === null ? pr : Math.min(pr, pri);
+  let min;
+  if (exigeEvProps(pron)) min = num(p.ev_min_props);
+  else {
+    const pri = num(p.ev_min_principal), pr = num(p.ev_min_prueba);
+    min = (/c[oó]rner/i.test(pron || '') || pr === null) ? pri : (pri === null ? pr : Math.min(pr, pri));
+  }
+  const mas = num(p.ev_min_mas);
+  if (mas !== null && esLadoMas(pron)) min = min === null ? mas : Math.max(min, mas);
+  return min;
 }
 /** motivo del bot -> {nivel: ok|info|alerta|veto, corto, largo}. m = mercado (pronostico, ev, contexto). */
 function explicarMotivo(motivo, m) {
@@ -271,7 +283,7 @@ function explicarMotivo(motivo, m) {
   let x;
   if ((x = t.match(/^tarjetas en pausa\s*\(EV\s*([+\-−]?[\d.,]+)%/i))) {     // v7.12 (07-12)
     return { nivel: 'info', corto: `Tarjetas en pausa (EV ${pctTxt(x[1])})`,
-      largo: `El modelo de tarjetas le daba valor (EV ${pctTxt(x[1])}), pero desde el 07-12 las tarjetas están en pausa porque ` +
+      largo: `El modelo de tarjetas le daba valor (EV ${pctTxt(x[1])}), pero las tarjetas están en pausa porque ` +
         'venían perdiendo. Jacinto las sigue anotando para medir si el modelo mejora, sin apostarlas.' };
   }
   if ((x = t.match(/^EV\s*([+\-−]?[\d.,]+)%\s*(?:>=|≥)\s*([+\-−]?[\d.,]+)%/))) {
@@ -306,7 +318,7 @@ function explicarMotivo(motivo, m) {
     const cv = num(c.cuota_valor);
     return { nivel: 'info', corto: `Le falta valor (EV ${pctTxt(x[1])}, pide ${pctTxt(x[2])})`,
       largo: `Betano paga poco para lo probable que es. Jacinto pide al menos ${pctTxt(x[2])} de ventaja` +
-        `${tarj ? ' en tarjetas (con el modelo que corrige a Pinnacle según el árbitro)' : props ? ' en córners por equipo, donde Pinnacle es menos preciso' : ''}.` +
+        `${tarj ? ' en tarjetas (con el modelo que corrige a Pinnacle según el árbitro)' : esLadoMas(pron) ? ' en las líneas «Más de», que vienen rindiendo peor que las «Menos de»' : props ? ' en córners por equipo' : ''}.` +
         (cv && cv > 1 ? ` Con cuota ${cuota(cv)} o más sí tendría valor.` : '') };
   }
   if ((x = t.match(/^cuota\s*([\d.,]+)\s*<\s*([\d.,]+)/))) {
@@ -322,10 +334,11 @@ function explicarMotivo(motivo, m) {
       largo: 'Falta el precio de Pinnacle o el de Betano para este partido, así que no se puede medir si hay valor.' };
   }
   if (/tope del d[ií]a/i.test(t)) return { nivel: 'info', corto: 'Tope del día alcanzado', largo: 'Ya se apostó el máximo permitido para hoy.' };
+  if (/tope del partido/i.test(t)) return { nivel: 'info', corto: 'Tope del partido alcanzado', largo: 'Tenía valor, pero en este partido ya se apostó el máximo permitido por partido.' };
   if (/kelly/i.test(t)) return { nivel: 'info', corto: 'Ventaja muy chica', largo: 'La ventaja alcanza para un monto menor al mínimo, así que no se apuesta.' };
   return { nivel: 'info', corto: t || 'Sin apuesta', largo: '' };
 }
-const ICONO_NIVEL = { ok: '✅', info: 'ℹ️', alerta: '⚠️', veto: '⛔' };
+const ICONO_NIVEL = { ok: ico('ok'), info: ico('info'), alerta: ico('alerta'), veto: ico('veto') };
 /** Detalle del "¿Por qué?" de un partido revisado. */
 function htmlPorQue(m, d) {
   const c = m.contexto || {}, e = explicarMotivo(m.motivo, m), filas = [];
@@ -338,12 +351,18 @@ function htmlPorQue(m, d) {
   if (num(m.ev) !== null) nums.push(['EV', `<b class="${signoClase(m.ev)}">${pct(m.ev)}</b>`]);
   if (num(c.ev_min) !== null && m.estado !== 'APUESTA') nums.push(['EV que pide Jacinto', pctTxt(c.ev_min)]);
   if (nums.length) filas.push(`<dl class="pq-nums">${nums.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v.indexOf('<') === 0 ? v : esc(v)}</dd></div>`).join('')}</dl>`);
-  if (c.estimada) filas.push('<p class="pq-txt">⚠️ La cuota de la casa venía atrasada (estimada): verifica el precio real antes de apostar.</p>');
-  if (c.nuevo) filas.push('<p class="pq-txt">🆕 Es un mercado nuevo (v6.7): solo se usa si el partido no tiene apuesta en los mercados de siempre.</p>');
+  if (c.estimada) filas.push(`<p class="pq-txt">${ico('alerta', 'nivel-alerta')} La cuota de la casa venía atrasada (estimada): verifica el precio real antes de apostar.</p>`);
+  if (c.nuevo) filas.push(`<p class="pq-txt">${ico('nuevo')} Mercado nuevo (hándicap, goles o córners por equipo, empate no apuesta): compite por EV como los demás.</p>`);
+  const picks = (Array.isArray(c.picks) ? c.picks : []).filter((o) => Array.isArray(o) && o[0]);
+  if (picks.length > 1) {     // v2.5 (bot v7.15): varias apuestas en el mismo partido
+    filas.push('<h4>Apuestas en este partido</h4><ul class="pq-lista">' + picks.map((o) =>
+      `<li>${ico('ok', 'nivel-ok')} <b>${esc(o[0])}</b> <span class="nw">@ ${cuota(o[1])}</span> · prob ${pct(o[2], false, 0)} · ` +
+      `<span class="nw ${signoClase(o[3])}">EV ${pct(o[3])}</span>${num(o[4]) ? ' · ' + clp(o[4]) : ''}</li>`).join('') + '</ul>');
+  }
   const vetos = (Array.isArray(c.vetos) ? c.vetos : []).filter((v) => Array.isArray(v) && v[0]);
   if (vetos.length) {
     filas.push('<h4>Vetos de la ficha</h4><ul class="pq-lista">' + vetos.map((v) =>
-      `<li>⛔ <b>${esc(v[0])}</b>: ${esc(v[2] || VETOS[v[1]] || v[1] || '')}</li>`).join('') + '</ul>');
+      `<li>${ico('veto', 'nivel-veto')} <b>${esc(v[0])}</b>: ${esc(v[2] || VETOS[v[1]] || v[1] || '')}</li>`).join('') + '</ul>');
   }
   if (c.ficha || c.resumen) {
     filas.push('<h4>Ficha del partido</h4>' + (c.ficha ? `<p class="pq-ficha">${esc(String(c.ficha).split(' | ').join(' · '))}</p>` : '') +
@@ -372,13 +391,15 @@ function apostable(m, ahoraMs) {
   const ko = Date.parse(m.kickoff);
   return !isNaN(ko) && ko + GRACIA_MANUAL_MS > (ahoraMs || Date.now());
 }
+/** v2.6: clave de una apuesta (partido + pronóstico), para saber si ya la mandaste a anotar. */
+const claveApuesta = (id, pron) => String(id == null ? '' : id) + '|' + normTxt(pron);
 function yaAnotada(d, m) {
   const l = d && d.hoy && Array.isArray(d.hoy.apuestas) ? d.hoy.apuestas : [];
   return l.some((a) => a && a.id === m.id && normTxt(a.pronostico) === normTxt(m.pronostico));
 }
 const PFILTROS = [['todas', 'Todos'], ['apuesta', 'Apostados'], ['descartados', 'Descartados']];
 /** v2.0: partidos que revisó Jacinto (hoy y mañana), con el "¿Por qué?" y el botón "Apostar igual". */
-function htmlMercados(d, filtro, ahoraMs) {
+function htmlMercados(d, filtro, ahoraMs, pendientes) {
   d = d || {};
   const todos = (Array.isArray(d.mercados) ? d.mercados.filter(Boolean) : [])
     .sort((a, b) => String(a.kickoff || '').localeCompare(String(b.kickoff || '')));
@@ -394,20 +415,23 @@ function htmlMercados(d, filtro, ahoraMs) {
     const e = MERC[m.estado] || [m.estado ? String(m.estado) : '—', 'sincuotas'], det = [], ex = explicarMotivo(m.motivo, m);
     if (num(m.prob) !== null) det.push('prob ' + pct(m.prob, false, 0));
     if (num(m.ev) !== null) det.push(`<b class="nw ${signoClase(m.ev)}">EV ${pct(m.ev)}</b>`);
-    const anotada = !ap(m) && yaAnotada(d, m), puede = !anotada && apostable(m, ahoraMs);
+    const anotada = !ap(m) && yaAnotada(d, m);
+    const enviada = !ap(m) && !anotada && !!pendientes && pendientes.has(claveApuesta(m.id, m.pronostico));   // v2.6: ya la mandaste a anotar
+    const puede = !anotada && !enviada && apostable(m, ahoraMs);
+    const accion = anotada ? `<span class="anotada">${ico('ok')} Ya la anotaste</span>`
+      : enviada ? '<span class="anotada enviando">Anotando…</span>'
+      : puede ? `<button type="button" class="btn-apostar${ex.nivel === 'veto' || ex.nivel === 'alerta' ? ' riesgo' : ''}" ` +
+        `data-apostar="${esc(m.id)}">Apostar igual</button>` : '';
     return `<li class="merc m-${e[1]} n-${ex.nivel}"><div class="m1"><span class="hora">${esc(etiquetaHora(m.kickoff, hoyStr, true))}` +
       `${m.competicion ? ' · ' + esc(m.competicion) : ''}</span><span class="badge ${e[1]}">${esc(e[0])}</span></div>` +
       `<div class="m2">${esc(m.partido || '')}</div>` +
       (m.pronostico ? `<div class="m3"><span class="m3l">${ap(m) ? 'Apuesta' : 'Mejor opción'}:</span> <b>${esc(m.pronostico)}</b>` +
         `${num(m.cuota) ? ` <span class="nw">@ ${cuota(m.cuota)}</span>` : ''}${det.length ? ' · ' + det.join(' · ') : ''}</div>` : '') +
-      `<div class="m4 nivel-${ex.nivel}"><span aria-hidden="true">${ICONO_NIVEL[ex.nivel] || ''}</span> ${esc(ex.corto)}</div>` +
-      `<details class="porque"><summary><span>¿Por qué?</span><span class="flecha" aria-hidden="true">›</span></summary>` +
+      `<div class="m4 nivel-${ex.nivel}">${ICONO_NIVEL[ex.nivel] || ''}<span>${esc(ex.corto)}</span></div>` +
+      // v2.6: una sola fila con ¿Por qué?, los links cortos y el botón (abierto, el ¿Por qué? ocupa toda la fila)
+      `<div class="m-fila"><details class="porque" data-k="m:${esc(m.id)}"><summary><span>¿Por qué?</span><span class="flecha" aria-hidden="true">›</span></summary>` +
       `<div class="pq">${htmlPorQue(m, d)}</div></details>` +
-      htmlLinks(m, !(Date.parse(m.kickoff) <= (ahoraMs || Date.now()))) +
-      (anotada ? '<div class="m5"><span class="anotada">✍️ Ya la anotaste</span></div>'
-        : puede ? `<div class="m5"><button type="button" class="btn-apostar${ex.nivel === 'veto' || ex.nivel === 'alerta' ? ' riesgo' : ''}" ` +
-          `data-apostar="${esc(m.id)}">Apostar igual</button></div>` : '') +
-      '</li>';
+      htmlLinks(m, !(Date.parse(m.kickoff) <= (ahoraMs || Date.now())), true) + accion + '</div></li>';
   }).join('');
   return { filtro, chips, html: lista.length ? `<ul class="mercados">${filas}</ul>`
     : `<p class="vacio">${todos.length ? 'Nada en este filtro.' : 'Todavía no hay partidos revisados hoy.'}</p>` };
@@ -496,10 +520,10 @@ function htmlHistorial(d, filtro, nDias) {
     const cerr = g.l.filter((a) => CERRADAS[a.estado]), gan = cerr.reduce((s, a) => s + (num(a.ganancia) || 0), 0);
     const w = g.l.filter((a) => a.estado === 'HIT').length, p = g.l.filter((a) => a.estado === 'MISS').length;
     const cab = `<summary class="hdia"><span><b>${esc(diaSemana(g.fecha))} ${esc(fechaCorta(g.fecha))}</b> · ${plural(g.l.length, 'apuesta', 'apuestas')}` +
-      `${cerr.length ? ` · ${w} ✅ ${p} ❌` : ''}</span><span class="hder">${cerr.length ? `<b class="nw ${signoClase(gan)}">${clp(gan, true)}</b>` : ''}` +
+      `${cerr.length ? ` · <span class="pos">${w} ✓</span> <span class="neg">${p} ✗</span>` : ''}</span><span class="hder">${cerr.length ? `<b class="nw ${signoClase(gan)}">${clp(gan, true)}</b>` : ''}` +
       '<span class="flecha" aria-hidden="true">›</span></span></summary>';
     // abierto: el día más reciente, o todos si estás filtrando (ganadas/perdidas/por cerrar)
-    return `<details class="hgrupo"${i === 0 || filtro !== 'todas' ? ' open' : ''}>${cab}<ul class="hlista">${g.l.map(htmlFilaHist).join('')}</ul></details>`;
+    return `<details class="hgrupo" data-k="h:${esc(g.fecha)}"${i === 0 || filtro !== 'todas' ? ' open' : ''}>${cab}<ul class="hlista">${g.l.map(htmlFilaHist).join('')}</ul></details>`;
   }).join('');
   return { filtro, chips, html, mas: grupos.length > nDias };
 }
@@ -509,10 +533,15 @@ function htmlReglas(d) {
   if (num(p.ev_min_principal) !== null) {
     const pr = num(p.ev_min_prueba), prueba = pr !== null && pr < num(p.ev_min_principal);
     li.push(`Apuesta solo si el <b>EV</b> es ≥ ${pct(prueba ? pr : p.ev_min_principal)} en mercados principales (1X2, doble oportunidad, goles, ambos marcan)` +
-      (prueba ? ` <i>(prueba EV1 desde el 07-12: las de ${pct(pr)} a ${pct(p.ev_min_principal)} se miden aparte)</i>, ≥ ${pct(p.ev_min_principal)} en` : ' y') +
+      (prueba ? ` <i>(prueba EV1: las de ${pct(pr)} a ${pct(p.ev_min_principal)} se miden aparte)</i>, ≥ ${pct(p.ev_min_principal)} en` : ' y') +
       ' córners totales' +
-      (num(p.ev_min_props) !== null ? ` y ≥ ${pct(p.ev_min_props)} en córners por equipo${p.tarjetas_pausa ? '' : ' y tarjetas'}` : '') + '.');
-    if (p.tarjetas_pausa) li.push('<b>Tarjetas en pausa</b> desde el 07-12: se analizan y se anotan, pero no se apuestan.');
+      (num(p.ev_min_props) !== null ? ` y ≥ ${pct(p.ev_min_props)} en córners por equipo${p.tarjetas_pausa ? '' : ' y tarjetas'}` : '') + '.' +
+      (num(p.ev_min_mas) !== null ? ` Cualquier «Más de» pide ≥ ${pct(p.ev_min_mas)} (las «Más» venían perdiendo y las «Menos» ganando).` : ''));
+    if (p.tarjetas_pausa) li.push('<b>Tarjetas en pausa</b>: se analizan y se anotan, pero no se apuestan.');
+    if (num(p.apuestas_partido) !== null && num(p.apuestas_partido) > 1) {
+      li.push(`Hasta <b>${num(p.apuestas_partido)} apuestas por partido</b> (las de mayor EV; todos los mercados compiten igual)` +
+        (num(p.partido_max_pct) !== null ? `, con máximo ${pct(p.partido_max_pct, false)} de la banca por partido` : '') + '.');
+    }
   }
   if (num(p.kelly) !== null) {
     li.push('Monto: Kelly × ' + String(p.kelly).replace('.', ',') +
@@ -618,11 +647,9 @@ function urlFlashscore(x, y) {
   const e = x || y;
   return e ? `https://www.flashscore.cl/equipo/${e.url}/${e.id}/` : null;
 }
-/** Código del partido (mid) dentro de la página de Flashscore. Con "?mid=" el link abre la app de Flashscore
- *  (iPhone: universal link; Android: app link) en vez del navegador. */
+/** Código del partido (mid) dentro de la página de Flashscore: con él se arma el link que abre la app de Flashscore. */
 const RE_MID = /event_id_c":"([A-Za-z0-9]{8})"/;
 const midDeHtml = (txt) => { const m = String(txt || '').match(RE_MID); return m ? m[1] : null; };
-const urlConMid = (url, mid) => String(url).split('?')[0] + (mid ? '?mid=' + mid : '');
 /** v2.2.2: el link que comparte la app de Flashscore: lo abre la app (Android e iPhone) y, sin app, la web del partido. */
 const urlCompartidoFS = (mid) => 'https://www.flashscore.cl/r/?t=1&id=' + encodeURIComponent(mid);
 /** Si no se encuentra en Flashscore: búsqueda en Google (el primer resultado suele ser el partido en Flashscore). */
@@ -650,19 +677,20 @@ function urlBetano(a) {
   return BETANO_CL + slug + '/' + id + '/';
 }
 /** Links bajo un partido (apuesta o mercado): Flashscore siempre; Betano solo si hay link y todavía se puede apostar. */
-function htmlLinks(a, conBetano) {
+function htmlLinks(a, conBetano, corto) {
   if (!a || !a.partido) return '';
   const bt = conBetano ? urlBetano(a) : null;
   return `<div class="links"><a class="lnk fs" href="${esc(urlBusquedaFlashscore(a.partido))}" target="_blank" rel="noopener" ` +
-    `data-fs="${esc(a.partido)}">Ver en Flashscore ${ICONO_AFUERA}</a>` +
-    (bt ? `<a class="lnk bt" href="${esc(bt)}" target="_blank" rel="noopener">Apostar en Betano ${ICONO_AFUERA}</a>` : '') + '</div>';
+    `data-fs="${esc(a.partido)}" aria-label="Ver el partido en Flashscore">${corto ? 'Flashscore' : 'Ver en Flashscore'} ${ICONO_AFUERA}</a>` +
+    (bt ? `<a class="lnk bt" href="${esc(bt)}" target="_blank" rel="noopener" aria-label="Apostar en Betano">${corto ? 'Betano' : 'Apostar en Betano'} ${ICONO_AFUERA}</a>` : '') +
+    '</div>';
 }
 
 const api = { esc, num, miles, clp, clpCorto, pct, cuota, signoClase, horaChile, fechaChile, fechaCorta, sumarDias, etiquetaHora, hace,
-  parseCSV, unirChunks, leerEstado, htmlHero, htmlApuestas, htmlMercados, htmlDias, htmlReglas, htmlProximas, htmlCorridas, estadoRun, conValor,
-  htmlHistorial, apostable, yaAnotada, explicarMotivo, exigeEvProps, evMinimoPara, pctTxt, htmlPorQue, apuestasActuales, htmlLista, htmlApuesta, ICONO_NIVEL,
-  cuotaEditable, infoCambioCuota, FS_BUSCAR, equiposDe, variantesEquipo, equiposFS, coincidencias, elegirPar, urlFlashscore, urlBusquedaFlashscore, midDeHtml, urlConMid, urlCompartidoFS,
-  htmlLinks, urlBetano };
+  parseCSV, leerEstado, htmlHero, htmlMercados, htmlDias, htmlReglas, htmlProximas, htmlCorridas, estadoRun,
+  htmlHistorial, apostable, yaAnotada, claveApuesta, explicarMotivo, exigeEvProps, esLadoMas, evMinimoPara, pctTxt, htmlPorQue, apuestasActuales, htmlLista, htmlApuesta,
+  ICONO_NIVEL, ico, cuotaEditable, infoCambioCuota, FS_BUSCAR, equiposDe, variantesEquipo, equiposFS, coincidencias, elegirPar, urlFlashscore, urlBusquedaFlashscore,
+  midDeHtml, urlCompartidoFS, htmlLinks, urlBetano };
 raiz.JacintoNucleo = api;
 if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : this);

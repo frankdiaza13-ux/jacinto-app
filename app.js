@@ -2,7 +2,7 @@
    El token de GitHub queda solo en este teléfono (localStorage). */
 (function () {
 'use strict';
-const N = window.JacintoNucleo, VERSION = '2.4.0';
+const N = window.JacintoNucleo, VERSION = '2.6.0';
 // El ID de la hoja NO va en el código (el repo de la app es público y la hoja tiene los picks del VIP):
 // se pega una vez en Ajustes (link completo o solo el ID) o se abre la app con #hoja=<ID>; queda solo en el teléfono.
 const DEF = { owner: 'frankdiaza13-ux', repo: 'jacinto-bot', workflow: 'jacinto_cron.yml', branch: 'main', sheetId: '',
@@ -38,13 +38,15 @@ const cfg = () => {
 };
 const token = () => (store.get(K.tok) || '').trim();
 
-// v2.4.0: colores de la app (Ajustes → Colores). '' = el verde original. Valor = color de la barra del sistema.
-const TEMAS = { '': '#0b1712', naranjo: '#111214', azul: '#0b1224' };
+// v2.4.0: colores de la app (Ajustes → Colores). '' = el verde original. Valores = color de la barra del sistema
+// [modo claro, modo oscuro] (v2.6: antes era siempre el verde oscuro, también en modo claro).
+const TEMAS = { '': ['#f2f5f3', '#0b1712'], naranjo: ['#f6f4f2', '#111214'], azul: ['#f2f4f9', '#0b1224'] };
 function aplicarTema(t) {
   if (!Object.prototype.hasOwnProperty.call(TEMAS, t || '')) t = '';
   if (t) document.documentElement.setAttribute('data-tema', t); else document.documentElement.removeAttribute('data-tema');
-  const m = document.querySelector('meta[name="theme-color"]');
-  if (m) m.setAttribute('content', TEMAS[t]);
+  todos('meta[name="theme-color"]').forEach((m) => {
+    m.setAttribute('content', TEMAS[t][/dark/.test(m.getAttribute('media') || '') ? 1 : 0]);
+  });
   const logo = document.querySelector('.marca img');
   if (logo) logo.setAttribute('src', t ? 'logo-' + t + '.svg' : 'logo.svg');
   todos('.tema').forEach((b) => b.setAttribute('aria-checked', String((b.getAttribute('data-tema') || '') === t)));
@@ -63,6 +65,8 @@ const MSG_RECHAZO = { enviando: 'Marcándola como no apostada ✓ Tarda ~1 minut
   ok: 'Marcada como no apostada ✓', error: 'No se pudo marcar: te mandé el motivo por Telegram.' };
 let tab = TABS.indexOf(store.get(K.tab)) >= 0 ? store.get(K.tab) : 'inicio';   // v2.0: pestañas de abajo
 const scrollTab = {};
+let ultimoJSON = '', renderizado = false, ultimoRender = 0;   // v2.6: no se vuelve a pintar si la hoja no cambió
+const enviadas = {}, ENVIADA_MS = 15 * 60 * 1000;   // v2.6: apuestas que ya mandaste a anotar (clave -> hora), para no repetirlas
 
 // interfaz
 function toast(msg, ms) {
@@ -76,8 +80,27 @@ function aviso(msg, reintentar) {
   $('#aviso').innerHTML = `<span>${N.esc(msg)}</span>` + (reintentar ? ' <button type="button" class="link" data-reintentar>Reintentar</button>' : '');
   $('#aviso').hidden = false;
 }
-const mostrarDlg = (d) => { if (d.showModal) { if (!d.open) d.showModal(); } else d.setAttribute('open', ''); };
-const cerrarDlg = (d) => { if (d.close) { if (d.open) d.close(); } else d.removeAttribute('open'); };
+// v2.6: cada hoja (diálogo) deja una entrada en el historial del navegador: el botón "atrás" del teléfono la cierra
+// en vez de salir de la app. Al cerrarse por cualquier vía (botón, toque afuera, Escape) se saca esa entrada.
+let dlgHist = null;
+function mostrarDlg(d) {
+  if (!d.showModal) { d.setAttribute('open', ''); return; }
+  if (d.open) return;
+  d.showModal();
+  try { history.pushState({ jd: d.id }, ''); dlgHist = d; } catch (e) { dlgHist = null; }
+}
+function cerrarDlg(d) { if (d.close) { if (d.open) d.close(); } else d.removeAttribute('open'); }
+function alCerrarDlg(d) {
+  if (dlgHist !== d) return;
+  dlgHist = null;
+  if (history.state && history.state.jd === d.id) { try { history.back(); } catch (e) { /* nada */ } }
+}
+function alVolver() {   // "atrás" del teléfono (o history.back())
+  const abierto = todos('dialog').filter((x) => x.open)[0];
+  if (abierto) { dlgHist = null; cerrarDlg(abierto); return; }
+  const s = history.state;
+  if (s && s.jt && TABS.indexOf(s.jt) >= 0) irA(s.jt, false, true);
+}
 const bloquearBotones = (si) => todos('button[data-accion]').forEach((b) => { b.disabled = si; });
 function mostrarChip(e, url) {
   const c = $('#chipCorrida');
@@ -101,8 +124,14 @@ const MSG_HOJA = {
   corrupta: 'Los datos de la hoja están a medio escribir; reintento en 20 s.'
 };
 const api = () => String(cfg().api || '').trim().replace(/\/+$/, '');
+// v2.6: ningún fetch espera para siempre (con señal a medias el botón de actualizar quedaba girando)
+function fetchT(url, opts, ms) {
+  if (typeof AbortController === 'undefined') return fetch(url, opts);
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms || 20000);
+  return fetch(url, Object.assign({}, opts, { signal: ac.signal })).finally(() => clearTimeout(t));
+}
 function leerServidor() {
-  return fetch(api() + '/api/estado', { headers: { Authorization: 'Bearer ' + token() }, cache: 'no-store', credentials: 'omit' })
+  return fetchT(api() + '/api/estado', { headers: { Authorization: 'Bearer ' + token() }, cache: 'no-store', credentials: 'omit' }, 15000)
     .catch(() => { throw errorHoja('red', 'Sin conexión con el servidor de Jacinto.'); })
     .then((r) => r.json().catch(() => ({})).then((j) => {
       if (r.status === 401) throw errorHoja('token', 'El servidor no aceptó tu token de GitHub: revísalo en Ajustes.');
@@ -114,7 +143,7 @@ function leerServidor() {
 }
 function leerHoja() {
   if (DEMO) {
-    return fetch('demo.json', { cache: 'no-store' }).then((r) => {
+    return fetchT('demo.json', { cache: 'no-store' }, 15000).then((r) => {
       if (!r.ok) throw errorHoja('red', 'No se pudo cargar demo.json.');
       return r.json();
     });
@@ -134,7 +163,7 @@ function leerSheet() {
       : 'Falta conectar tu hoja de Google: abre Ajustes y pega el link de la hoja.'));
   }
   const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(cfg().sheetId)}/gviz/tq?tqx=out:csv&headers=0&sheet=app&_=${Date.now()}`;
-  return fetch(url, { cache: 'no-store', credentials: 'omit' })
+  return fetchT(url, { cache: 'no-store', credentials: 'omit' }, 20000)
     .catch(() => { throw errorHoja('red', 'Sin conexión: no se pudo leer la hoja de Jacinto.'); })
     .then((r) => {
       if (!r.ok) throw errorHoja('http', `La hoja respondió con error ${r.status}.`);
@@ -150,11 +179,16 @@ function cargar() {
   cargando = true;
   $('#btnRefrescar').classList.add('girando');
   return leerHoja().then((d) => {
+    const txt = JSON.stringify(d) + '|' + (ocultas ? Array.from(ocultas).sort().join(',') : '');
+    const cambio = txt !== ultimoJSON;
+    ultimoJSON = txt;
     datos = d;
     ultimaCarga = Date.now();
     $('#aviso').hidden = true;
-    if (!DEMO) store.set(K.ultimo, JSON.stringify({ t: ultimaCarga, d }));
-    render();
+    if (!DEMO && cambio) store.set(K.ultimo, JSON.stringify({ t: ultimaCarga, d }));
+    // v2.6: si la hoja no cambió no se vuelve a pintar (no se cierran los "¿Por qué?" ni salta el scroll),
+    // salvo que algún partido haya empezado desde la última vez (cambian los botones y los links).
+    if (cambio || !renderizado || hayVencidos()) renderSeguro();
   }).catch((e) => {
     if (e.tipo === 'vacia') { datos = null; ultimaCarga = Date.now(); $('#aviso').hidden = true; renderVacio(); return; }
     if (e.tipo === 'sinhoja') {
@@ -174,9 +208,29 @@ function cargar() {
     actualizarPie();
   });
 }
+/** v2.6: un error al pintar se muestra como tal (antes salía como "sin conexión") y no deja la app colgada. */
+function renderSeguro() {
+  try { render(); } catch (e) {
+    if (window.console) console.error(e);
+    aviso('La app no pudo mostrar los datos (error interno: ' + ((e && e.message) || e) + '). Prueba cerrar y abrir la app.');
+  }
+}
+/** ¿Algún partido empezó (o pasó su gracia de 10 min) desde que se pintó por última vez? Cambian botones y links. */
+function hayVencidos() {
+  if (!datos) return false;
+  const ahora = Date.now();
+  const l = [].concat(Array.isArray(datos.mercados) ? datos.mercados : [], datos.hoy && Array.isArray(datos.hoy.apuestas) ? datos.hoy.apuestas : []);
+  return l.some((x) => {
+    const k = x ? Date.parse(x.kickoff) : NaN;
+    return !isNaN(k) && [k, k + 10 * 60 * 1000].some((t) => t > ultimoRender && t <= ahora);
+  });
+}
 function render() {
   const d = datos;
   if (!d) return;
+  const abiertos = {};   // v2.6: qué "¿Por qué?" y qué días del historial estaban abiertos, para dejarlos igual
+  todos('#main details[data-k]').forEach((x) => { abiertos[x.getAttribute('data-k')] = x.open; });
+  const y = window.scrollY || 0;
   $('#cargando').hidden = $('#vacio').hidden = true;
   document.body.classList.remove('sin-datos');
   $('#hero').innerHTML = N.htmlHero(d);
@@ -201,14 +255,31 @@ function render() {
   $('#reglas').innerHTML = N.htmlReglas(d);
   $('#proximas').innerHTML = $('#proximasInicio').innerHTML = N.htmlProximas(d);
   if (DEMO) { runs = Array.isArray(d._demo_runs) ? d._demo_runs : []; renderCorridas(); }
+  todos('#main details[data-k]').forEach((x) => { const k = x.getAttribute('data-k'); if (k in abiertos) x.open = abiertos[k]; });
+  if (renderizado && y && Math.abs((window.scrollY || 0) - y) > 2) window.scrollTo(0, y);
+  renderizado = true;
+  ultimoRender = Date.now();
   actualizarPie();
 }
 // v2.0: pestañas (abajo, como la app de la casa de apuestas)
-function irA(nuevo, sinScroll) {
+// v2.6: "atrás" del teléfono vuelve a Resumen desde cualquier pestaña (y desde Resumen sale de la app, como en Android);
+// tocar de nuevo la pestaña activa sube al inicio.
+function irA(nuevo, sinScroll, desdeHistorial) {
   if (TABS.indexOf(nuevo) < 0) nuevo = 'inicio';
+  if (nuevo === tab && renderizado) {
+    if (!sinScroll && !desdeHistorial) window.scrollTo(0, 0);
+    return;
+  }
+  const anterior = tab;
   if (nuevo !== tab) scrollTab[tab] = window.scrollY || 0;
   tab = nuevo;
   store.set(K.tab, tab);
+  if (!desdeHistorial) {
+    try {
+      if (anterior === 'inicio' && tab !== 'inicio') history.pushState({ jt: tab }, '');
+      else history.replaceState({ jt: tab }, '');
+    } catch (e) { /* nada */ }
+  }
   todos('.tabbar [data-tab]').forEach((b) => {
     const si = b.getAttribute('data-tab') === tab;
     b.classList.toggle('activo', si);
@@ -227,8 +298,9 @@ function marcarPremium(d) {
 }
 function cambiarPremium(id, oculto, boton) {
   boton.disabled = true;
-  fetch(api() + '/api/ocultar', { method: 'POST', credentials: 'omit',
-    headers: { Authorization: 'Bearer ' + token(), 'Content-Type': 'application/json' }, body: JSON.stringify({ id, oculto }) })
+  fetchT(api() + '/api/ocultar', { method: 'POST', credentials: 'omit',
+    headers: { Authorization: 'Bearer ' + token(), 'Content-Type': 'application/json' }, body: JSON.stringify({ id, oculto }) }, 15000)
+    .catch(() => { throw new Error('Sin respuesta del servidor de Jacinto.'); })
     .then((r) => r.json().catch(() => ({})).then((j) => { if (!r.ok) throw new Error(j.mensaje || `Error ${r.status}`); return j; }))
     .then((j) => {
       ocultas = new Set(Array.isArray(j.ocultas) ? j.ocultas : []);
@@ -251,7 +323,7 @@ async function equipoFS(nombre) {
   for (const q of N.variantesEquipo(nombre)) {
     let js;
     try {
-      const r = await fetch(N.FS_BUSCAR + encodeURIComponent(q), { credentials: 'omit' });
+      const r = await fetchT(N.FS_BUSCAR + encodeURIComponent(q), { credentials: 'omit' }, 10000);
       if (!r.ok) return null;
       js = await r.json();
     } catch (e) { return null; }   // sin señal o Flashscore caído: se intenta la próxima vez
@@ -285,7 +357,7 @@ function guardarMid(partido, url) {
 /** Lee la página del partido solo hasta encontrar su código (~20 KB, no la página entera). */
 async function conMid(url) {
   try {
-    const r = await fetch(url, { credentials: 'omit' });
+    const r = await fetchT(url, { credentials: 'omit' }, 12000);
     const base = (r.url || url).split('?')[0];
     if (!r.ok || !r.body || !r.body.getReader) return base;
     const lector = r.body.getReader(), dec = new TextDecoder();
@@ -369,9 +441,15 @@ function abrirFlashscore(e, el) {
     if (w) { try { w.opener = null; } catch (er) { /* nada */ } w.location.href = destino; } else location.href = destino;
   });
 }
+/** v2.6: claves de las apuestas que mandaste a anotar hace menos de 15 min (hasta que la hoja las muestre). */
+function pendientesSet() {
+  const ahora = Date.now(), s = new Set();
+  Object.keys(enviadas).forEach((k) => { if (ahora - enviadas[k] < ENVIADA_MS) s.add(k); else delete enviadas[k]; });
+  return s;
+}
 function renderMercados() {
   if (!datos) return;
-  const r = N.htmlMercados(datos, filtro, Date.now());
+  const r = N.htmlMercados(datos, filtro, Date.now(), pendientesSet());
   $('#chipsMerc').innerHTML = r.chips;
   $('#mercados').innerHTML = r.html;
   observarFS($('#mercados'));
@@ -391,6 +469,10 @@ let apRiesgo = false;   // v2.0: Jacinto vetó la opción o la marcó como sospe
 function abrirApostar(id) {
   const m = datos && Array.isArray(datos.mercados) ? datos.mercados.filter((x) => x && x.id === id)[0] : null;
   if (!m || !N.apostable(m)) { toast('Ese partido ya empezó o ya no está en la lista.'); renderMercados(); return; }
+  if (pendientesSet().has(N.claveApuesta(m.id, m.pronostico))) {   // v2.6: no se manda dos veces la misma apuesta
+    toast('Esa apuesta ya la mandaste a anotar: espera la confirmación por Telegram.', 5000);
+    return;
+  }
   if (!DEMO && !token()) {
     abrirAjustes('Para anotar apuestas desde aquí necesitas pegar tu token de GitHub (una sola vez en este teléfono).');
     return;
@@ -455,7 +537,7 @@ function confirmarApostar() {
   apMercado = null;
   if (DEMO) { toast('Modo demo: no se envió nada a GitHub.'); return; }
   despachar('apostar', { apuesta: JSON.stringify({ id: m.id, pronostico: m.pronostico, cuota: Math.round(c * 100) / 100, monto }) },
-    MSG_APUESTA);
+    MSG_APUESTA, N.claveApuesta(m.id, m.pronostico));
 }
 // v2.1: cambiar cuota (la que te dio la casa; solo informa si sigue con valor, tú decides)
 function buscarApuesta(id, pron) {
@@ -479,8 +561,9 @@ function abrirCuota(id, pron) {
     `<div class="ap-meta">${N.esc([a.competicion, N.etiquetaHora(a.kickoff, hoyStr, true)].filter(Boolean).join(' · '))}</div>` +
     `<div class="ap-pick"><b>${N.esc(a.pronostico)}</b> <span class="ap-meta">· Jacinto: @${N.cuota(a.cuota)}` +
     `${a.casa ? ' ' + N.esc(a.casa) : ''}${N.num(a.apuesta) !== null && !noAp ? ' · ' + N.clp(a.apuesta) : ''}</span></div>`;
-  $('#inCuotaReal').value = noAp ? N.cuota(a.cuota) : '';
-  $('#inCuotaReal').placeholder = 'ej. ' + N.cuota(a.cuota);
+  const cv = N.num(a.cuota);   // v2.6: si la cuota guardada no sirve, el campo no queda con "—"
+  $('#inCuotaReal').value = noAp && cv > 1 ? cv.toFixed(2) : '';
+  $('#inCuotaReal').placeholder = 'ej. ' + (cv > 1 ? cv.toFixed(2) : '1.90');
   actualizarCuota();
   mostrarDlg($('#dlgCuota'));
 }
@@ -519,16 +602,26 @@ function renderVacio(porError) {
   $('#proximas').innerHTML = $('#proximasInicio').innerHTML = '';
   $('#badgeApuestas').hidden = true;
 }
+const VIEJO_MS = 6 * 3600 * 1000;
 function actualizarPie() {
-  const partes = [];
-  if (datos && datos.generado) {
-    const viejo = Date.now() - new Date(datos.generado).getTime() > 6 * 3600 * 1000;
-    partes.push(`${viejo ? '⚠️ ' : ''}Datos del bot ${N.esc(N.hace(datos.generado))} (${N.esc(N.horaChile(datos.generado))} hora Chile` +
+  const partes = [], hay = !!(datos && datos.generado);
+  const viejo = hay && Date.now() - new Date(datos.generado).getTime() > VIEJO_MS;
+  if (hay) {
+    partes.push(`Datos del bot ${N.esc(N.hace(datos.generado))} (${N.esc(N.horaChile(datos.generado))} hora Chile` +
       `${datos.accion ? ', ' + N.esc(datos.accion) : ''})`);
   }
-  if (ultimaCarga) partes.push('revisado ' + N.esc(N.hace(new Date(ultimaCarga).toISOString())));
+  const revisado = ultimaCarga ? 'revisado ' + N.esc(N.hace(new Date(ultimaCarga).toISOString())) : '';
+  if (revisado) partes.push(revisado);
   partes.push('v' + VERSION + (DEMO ? ' · DEMO' : ''));
   $('#pie').innerHTML = partes.join(' · ');
+  // v2.6: la edad de los datos se ve en todas las pestañas; si el bot lleva más de 6 h sin escribir, avisa y ofrece analizar
+  const ed = $('#edad');
+  ed.hidden = !hay;
+  if (!hay) return;
+  $('#edadTxt').innerHTML = viejo ? `${N.ico('alerta')} Sin datos nuevos del bot ${N.esc(N.hace(datos.generado))}.`
+    : `Datos del bot ${N.esc(N.hace(datos.generado))}${revisado ? ' · ' + revisado : ''}`;
+  ed.classList.toggle('vieja', viejo);
+  $('#edadBtn').hidden = !viejo;
 }
 
 // GitHub
@@ -551,7 +644,7 @@ function gh(path, opts, tok) {
   opts = opts || {};
   const headers = { Authorization: 'Bearer ' + t, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
   if (opts.body) headers['Content-Type'] = 'application/json';
-  return fetch('https://api.github.com' + path, { method: opts.method || 'GET', headers, body: opts.body, cache: 'no-store' })
+  return fetchT('https://api.github.com' + path, { method: opts.method || 'GET', headers, body: opts.body, cache: 'no-store' }, 20000)
     .catch(() => { throw ErrorGH(-1, 'Sin conexión con GitHub.'); });
 }
 const rutaRepo = (c) => `/repos/${encodeURIComponent(c.owner)}/${encodeURIComponent(c.repo)}/actions`;
@@ -571,9 +664,13 @@ function cargarRuns() {
   return traerRuns().then((l) => { runs = l; renderCorridas(); }).catch((e) => renderCorridas(e.message));
 }
 
-function despachar(accion, extra, msgs) {
+function despachar(accion, extra, msgs, clave) {
   const c = cfg(), ruta = rutaWorkflow(c) + '/dispatches', t0 = Date.now(), manual = accion === 'apostar';
   if (manual && !msgs) msgs = MSG_APUESTA;
+  if (!manual && seguimiento && seguimiento.accion === accion && Date.now() - seguimiento.inicio < MAX_SEG_MS) {   // v2.6
+    toast(`«${ACCIONES[accion].corto}» ya está en marcha: espera a que termine (el aviso de arriba).`, 5000);
+    return Promise.resolve();
+  }
   const enviar = (inputs) => gh(ruta, { method: 'POST', body: JSON.stringify({ ref: c.branch, inputs }) });
   bloquearBotones(true);
   mostrarChip({ t: 'Enviando…', c: 'st-cola' });
@@ -586,6 +683,7 @@ function despachar(accion, extra, msgs) {
     })
   ).then((r) => {
     if (r.status !== 204) return lanzarError(r);
+    if (clave) { enviadas[clave] = Date.now(); renderMercados(); }   // v2.6: el botón pasa a "Anotando…"
     toast(msgs ? msgs.enviando : `Orden enviada: ${ACCIONES[accion].corto} ✓ Te aviso cuando termine.`, msgs ? 6000 : 3500);
     seguir(accion, t0, msgs);
   }).catch((e) => {
@@ -639,7 +737,16 @@ function pollSeguimiento() {
       setTimeout(cargar, 15000);   // la hoja puede tardar unos segundos en mostrar lo nuevo
     } else toast(msgs ? msgs.error : 'La corrida terminó con error. Toca el aviso de arriba para verla en GitHub.', 8000);
     return true;
-  }).catch(() => false).then((termino) => {
+  }).catch((e) => {   // v2.6: con token inválido o sin permiso no tiene sentido seguir preguntando 12 minutos
+    if (e && (e.status === 401 || e.status === 403) && seguimiento === s) {
+      finSeguimiento();
+      mostrarChip({ t: 'Sin acceso', c: 'st-mal' }, s.url);
+      ocultarChipLuego(30000);
+      toast(e.message || 'GitHub no aceptó el token.', 8000);
+      return true;
+    }
+    return false;
+  }).then((termino) => {
     if (!termino && seguimiento === s) timerSeg = setTimeout(pollSeguimiento, 8000);
   });
 }
@@ -679,7 +786,7 @@ function leerHash() {
   if (!h) return;
   const p = new URLSearchParams(h), accion = p.get('accion'), hoja = idHoja(p.get('hoja'));
   if (TABS.indexOf(p.get('tab')) >= 0) irA(p.get('tab'));   // v2.0: link directo a una pestaña (#tab=partidos)
-  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* nada */ }
+  try { history.replaceState(history.state, '', location.pathname + location.search); } catch (e) { /* nada */ }
   if (hoja && !DEMO) {   // link de configuración: guarda el ID de la hoja en este teléfono
     const c = cfg();
     if (c.sheetId !== hoja) {
@@ -757,7 +864,9 @@ function init() {
   }));
   todos('button[data-accion]').forEach((b) => b.addEventListener('click', () => pedirAccion(b.getAttribute('data-accion'))));
   todos('.tabbar [data-tab]').forEach((b) => b.addEventListener('click', () => irA(b.getAttribute('data-tab'))));
-  irA(tab, true);
+  irA(tab, true, true);
+  try { history.replaceState({ jt: tab }, ''); } catch (e) { /* nada */ }
+  addEventListener('popstate', alVolver);
   clic('#btnRefrescar', refrescar);
   clic('#btnAjustes', () => abrirAjustes());
   clic('#btnConfOk', confirmar);
@@ -771,7 +880,10 @@ function init() {
     i.type = ver ? 'text' : 'password';
     $('#btnVerToken').textContent = ver ? 'Ocultar' : 'Ver';
   });
-  todos('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) cerrarDlg(d); }));   // toque fuera de la hoja
+  todos('dialog').forEach((d) => {
+    d.addEventListener('click', (e) => { if (e.target === d) cerrarDlg(d); });   // toque fuera de la hoja
+    d.addEventListener('close', () => alCerrarDlg(d));
+  });
   clic('#btnApOk', confirmarApostar);
   clic('#btnApNo', () => { apMercado = null; cerrarDlg($('#dlgApostar')); });
   $('#inCuota').addEventListener('input', actualizarEv);
@@ -800,6 +912,7 @@ function init() {
     if (fs) { abrirFlashscore(e, fs); return; }
     if (e.target.closest('[data-abrir-ajustes]')) abrirAjustes();
     if (e.target.closest('[data-reintentar]')) refrescar();
+    if (e.target.closest('[data-recargar]')) location.reload();
     if (e.target.closest('[data-hmas]')) { histDias += 7; renderHistorial(); }
     const bi = e.target.closest('[data-ir]');
     if (bi) irA(bi.getAttribute('data-ir'));
@@ -813,7 +926,7 @@ function init() {
 
   if (!DEMO) {   // copia guardada: se ve al instante mientras llega lo nuevo
     const g = leerJSON(K.ultimo);
-    if (g && g.d && g.d.v != null) { datos = g.d; ultimaCarga = g.t || 0; render(); }
+    if (g && g.d && g.d.v != null) { datos = g.d; ultimaCarga = g.t || 0; ultimoJSON = JSON.stringify(g.d) + '|'; renderSeguro(); }
   }
   renderCorridas();
   leerHash();   // antes de cargar(): un link #hoja=… deja la hoja conectada para esta primera carga
@@ -826,6 +939,11 @@ function init() {
     if (document.visibilityState === 'visible' && Date.now() - ultimaCarga > 60000) refrescar();
   });
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) {
+    // v2.6: cuando entra una versión nueva, el service worker avisa cuál es; si no es la que está corriendo, se ofrece
+    // recargar (así no quedan mezclados el HTML nuevo con el código viejo).
+    navigator.serviceWorker.addEventListener('message', (e) => {
+      if (e.data && e.data.tipo === 'version' && e.data.v && e.data.v !== VERSION) $('#nuevaVersion').hidden = false;
+    });
     navigator.serviceWorker.register('sw.js').catch(() => { /* sin modo offline */ });
   }
 }
