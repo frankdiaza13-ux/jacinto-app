@@ -436,8 +436,8 @@ function explicarMotivo(motivo, m) {
   if ((x = t.match(/^EV\s*([+\-−]?[\d.,]+)%\s*(?:>=|≥)\s*([+\-−]?[\d.,]+)%/))) {
     return { nivel: 'ok', corto: `Tiene valor (EV ${pctTxt(x[1])})`,
       largo: tarj
-        ? `Betano paga más de lo justo según el modelo de tarjetas v7 (Pinnacle corregido por el árbitro del partido): EV ${pctTxt(x[1])}, y en tarjetas Jacinto pide ${pctTxt(x[2])} o más.`
-        : `Betano paga más de lo justo según la probabilidad real de Pinnacle: EV ${pctTxt(x[1])}, y Jacinto pide ${pctTxt(x[2])} o más${props ? ' en córners por equipo' : ''}.` };
+        ? `Tu casa paga más de lo justo según el modelo de tarjetas v7 (Pinnacle corregido por el árbitro del partido): EV ${pctTxt(x[1])}, y en tarjetas Jacinto pide ${pctTxt(x[2])} o más.`
+        : `Tu casa paga más de lo justo según la probabilidad real de Pinnacle: EV ${pctTxt(x[1])}, y Jacinto pide ${pctTxt(x[2])} o más${props ? ' en córners por equipo' : ''}.` };
   }
   if ((x = t.match(/^v7:\s*(.+)$/i))) {     // v7 (30-11): tarjetas que no se pueden calcular con el modelo del árbitro
     const r = x[1];
@@ -458,13 +458,13 @@ function explicarMotivo(motivo, m) {
   if (/sospechoso/i.test(t)) {
     x = t.match(/EV\s*([+\-−]?[\d.,]+)%/);
     return { nivel: 'alerta', corto: `Demasiado buena para ser cierta${x ? ` (EV ${pctTxt(x[1])})` : ''}`,
-      largo: 'Un EV así de alto casi siempre es un error: la línea de Betano no es la misma que la de Pinnacle o la cuota está ' +
-        'desactualizada. Si igual la quieres, revisa en Betano que sea exactamente la misma apuesta y la misma línea.' };
+      largo: 'Un EV así de alto casi siempre es un error: la línea de tu casa no es la misma que la de Pinnacle o la cuota está ' +
+        'desactualizada. Si igual la quieres, revisa en tu casa que sea exactamente la misma apuesta y la misma línea.' };
   }
   if ((x = t.match(/^EV\s*([+\-−]?[\d.,]+)%\s*<\s*([+\-−]?[\d.,]+)%/))) {
     const cv = num(c.cuota_valor);
     return { nivel: 'info', corto: `Le falta valor (EV ${pctTxt(x[1])}, pide ${pctTxt(x[2])})`,
-      largo: `Betano paga poco para lo probable que es. Jacinto pide al menos ${pctTxt(x[2])} de ventaja` +
+      largo: `Tu casa paga poco para lo probable que es. Jacinto pide al menos ${pctTxt(x[2])} de ventaja` +
         `${tarj ? ' en tarjetas (con el modelo que corrige a Pinnacle según el árbitro)' : esLadoMas(pron) ? ' en las líneas «Más de», que vienen rindiendo peor que las «Menos de»' : props ? ' en córners por equipo' : ''}.` +
         (cv && cv > 1 ? ` Con cuota ${cuota(cv)} o más sí tendría valor.` : '') };
   }
@@ -478,7 +478,7 @@ function explicarMotivo(motivo, m) {
   }
   if (/sin cuota/i.test(t)) {
     return { nivel: 'info', corto: 'Sin cuotas para comparar',
-      largo: 'Falta el precio de Pinnacle o el de Betano para este partido, así que no se puede medir si hay valor.' };
+      largo: 'Falta el precio de Pinnacle o el de tu casa para este partido, así que no se puede medir si hay valor.' };
   }
   if (/tope del d[ií]a/i.test(t)) return { nivel: 'info', corto: 'Tope del día alcanzado', largo: 'Ya se apostó el máximo permitido para hoy.' };
   if (/tope del partido/i.test(t)) return { nivel: 'info', corto: 'Tope del partido alcanzado', largo: 'Tenía valor, pero en este partido ya se apostó el máximo permitido por partido.' };
@@ -816,30 +816,33 @@ const urlBusquedaFlashscore = (partido) =>
 const ICONO_AFUERA = '<svg class="ico" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" ' +
   'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/>' +
   '<path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>';
-/** v2.3: el partido en Betano Chile (www.betanosports.com/cuotas-de-partido/<slug>/<código>/). Ese link abre la app
-    de Betano en el partido (probado en Android). Sale del link que anota el bot (OddsPapi) o de su código: con
-    cualquier slug y el código correcto Betano redirige al partido. null si no hay ninguno (no se muestra el botón). */
+/** v2.8 (25-12): el partido en la web de TU casa. El bot manda la URL en casa_url (antes betano). Si la casa es
+    Betano y solo llegó el código, se arma el link de Betano Chile
+    (www.betanosports.com/cuotas-de-partido/<slug>/<código>/), que abre la app de Betano en el partido (probado en
+    Android). Para cualquier otra casa se usa la URL tal cual. null si no hay ninguna (no se muestra el botón). */
 const BETANO_CL = 'https://www.betanosports.com/cuotas-de-partido/';
-function urlBetano(a) {
+let CASA_NOMBRE = '';            // nombre de la casa (lo manda el bot en parametros.casa)
+function nombreCasa(a) { return String((a && a.casa) || CASA_NOMBRE || 'tu casa').replace(/\s*\(estimada\)/i, ''); }
+function fijarCasa(d) { CASA_NOMBRE = String((d && d.parametros && d.parametros.casa) || ''); return CASA_NOMBRE; }
+function urlCasa(a) {
   let u = null;
-  try { u = new URL(String((a && a.betano) || '')); } catch (e) { u = null; }
+  try { u = new URL(String((a && (a.casa_url || a.betano)) || '')); } catch (e) { u = null; }
   if (u && u.protocol !== 'https:') u = null;
-  if (u && /(^|[.])betanosports[.]com$/i.test(u.hostname)) return u.href;
-  const partes = u ? u.pathname.split('/').filter(Boolean) : [];
-  const ultimo = partes.length ? partes[partes.length - 1] : '';
-  const id = String((a && a.betano_id) || '').trim() || (/^[0-9]+$/.test(ultimo) ? ultimo : '');
+  if (u && !/(^|[.])betanosports[.]com$/i.test(u.hostname)) return u.href;   // cualquier otra casa: la URL tal cual
+  if (u) return u.href;
+  const id = String((a && (a.casa_id || a.betano_id)) || '').trim();
   if (!/^[0-9]{5,12}$/.test(id)) return null;
-  const slug = partes.length >= 2 && ultimo === id && /^[a-z0-9-]+$/i.test(partes[partes.length - 2])
-    ? partes[partes.length - 2].toLowerCase() : 'partido';
-  return BETANO_CL + slug + '/' + id + '/';
+  return BETANO_CL + 'partido/' + id + '/';
 }
-/** Links bajo un partido (apuesta o mercado): Flashscore siempre; Betano solo si hay link y todavía se puede apostar. */
-function htmlLinks(a, conBetano, corto) {
+const urlBetano = urlCasa;       // nombre viejo (lo usan las pruebas)
+/** Links bajo un partido (apuesta o mercado): Flashscore siempre; tu casa solo si hay link y todavía se puede apostar. */
+function htmlLinks(a, conCasa, corto) {
   if (!a || !a.partido) return '';
-  const bt = conBetano ? urlBetano(a) : null;
+  const bt = conCasa ? urlCasa(a) : null;
+  const casa = nombreCasa(a);
   return `<div class="links"><a class="lnk fs" href="${esc(urlBusquedaFlashscore(a.partido))}" target="_blank" rel="noopener" ` +
     `data-fs="${esc(a.partido)}" aria-label="Ver el partido en Flashscore">${corto ? 'Flashscore' : 'Ver en Flashscore'} ${ICONO_AFUERA}</a>` +
-    (bt ? `<a class="lnk bt" href="${esc(bt)}" target="_blank" rel="noopener" aria-label="Apostar en Betano">${corto ? 'Betano' : 'Apostar en Betano'} ${ICONO_AFUERA}</a>` : '') +
+    (bt ? `<a class="lnk bt" href="${esc(bt)}" target="_blank" rel="noopener" aria-label="Apostar en ${esc(casa)}">${corto ? esc(casa) : 'Apostar en ' + esc(casa)} ${ICONO_AFUERA}</a>` : '') +
     '</div>';
 }
 
@@ -847,7 +850,7 @@ const api = { esc, num, miles, clp, clpCorto, pct, cuota, signoClase, horaChile,
   parseCSV, leerEstado, htmlHero, htmlMercados, htmlDias, htmlReglas, htmlProximas, htmlCorridas, estadoRun,
   htmlHistorial, apostable, yaAnotada, claveApuesta, explicarMotivo, exigeEvProps, esLadoMas, evMinimoPara, pctTxt, htmlPorQue, apuestasActuales, htmlLista, htmlApuesta,
   ICONO_NIVEL, ico, cuotaEditable, infoCambioCuota, FS_BUSCAR, equiposDe, variantesEquipo, equiposFS, coincidencias, elegirPar, urlFlashscore, urlBusquedaFlashscore,
-  midDeHtml, urlCompartidoFS, htmlLinks, urlBetano,
+  midDeHtml, urlCompartidoFS, htmlLinks, urlCasa, urlBetano, nombreCasa, fijarCasa,
   racha, diasResultados, serieBanca, htmlSparkline, htmlAnillo, htmlCalendario, mesSumar, faseApuesta, htmlLinea, plural };
 raiz.JacintoNucleo = api;
 if (typeof module === 'object' && module.exports) module.exports = api;

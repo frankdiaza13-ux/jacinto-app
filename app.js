@@ -2,7 +2,7 @@
    El token de GitHub queda solo en este teléfono (localStorage). */
 (function () {
 'use strict';
-const N = window.JacintoNucleo, VERSION = '2.7.0';
+const N = window.JacintoNucleo, VERSION = '2.8.0';
 // El ID de la hoja NO va en el código (el repo de la app es público y la hoja tiene los picks del VIP):
 // se pega una vez en Ajustes (link completo o solo el ID) o se abre la app con #hoja=<ID>; queda solo en el teléfono.
 const DEF = { owner: 'frankdiaza13-ux', repo: 'jacinto-bot', workflow: 'jacinto_cron.yml', branch: 'main', sheetId: '',
@@ -58,7 +58,7 @@ let timerSeg = null, timerToast = null, timerChip = null, filtro = store.get(K.f
 let histFiltro = 'todas', histDias = 7, apMercado = null;   // v1.2: historial y apuesta manual
 let histDia = '', calMes = '';   // v2.7: día elegido en el calendario y mes que se muestra
 const estadoVisto = {}, ultimoValor = {};   // v2.7: para el destello al cerrarse una apuesta y las cifras animadas
-let betanoPendiente = null;   // v2.7: partido abierto en Betano desde "Partidos" (para preguntar "¿la apostaste?")
+let betanoPendiente = null;   // v2.7: partido abierto en tu casa desde "Partidos" (para preguntar "¿la apostaste?")
 const reducirMov = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
 const esCerrada = (e) => e === 'HIT' || e === 'MISS' || e === 'NULO';
 const vibrar = (p) => { try { if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) navigator.vibrate(p); } catch (e) { /* nada */ } };
@@ -189,6 +189,7 @@ function cargar() {
     const cambio = txt !== ultimoJSON;
     ultimoJSON = txt;
     datos = d;
+    N.fijarCasa(d);                 // v2.8: el nombre de tu casa para los botones y los textos
     ultimaCarga = Date.now();
     $('#aviso').hidden = true;
     if (!DEMO && cambio) store.set(K.ultimo, JSON.stringify({ t: ultimaCarga, d }));
@@ -1057,7 +1058,7 @@ function apuestaDeClave(k) {
   const l = N.apuestasActuales(datos);   // las mismas tarjetas que están en pantalla (incluye las por cerrar de días anteriores)
   return l.abiertas.concat(l.cerradas).filter((a) => a && N.claveApuesta(a.id, a.pronostico) === k)[0] || null;
 }
-// v2.7: al volver de Betano (abierto desde "Partidos" en un partido que se puede anotar), se pregunta si la apostaste
+// v2.7: al volver de tu casa (abierta desde "Partidos" en un partido que se puede anotar), se pregunta si la apostaste
 function marcarBetano(el) {
   const li = el.closest('.merc'), b = li && li.querySelector('.btn-apostar[data-apostar]');
   if (!b) { betanoPendiente = null; return; }
@@ -1069,7 +1070,7 @@ function preguntarBetano() {
   betanoPendiente = null;
   const m = datos && Array.isArray(datos.mercados) ? datos.mercados.filter((x) => x && x.id === b.id)[0] : null;
   if (!m || !N.apostable(m) || N.yaAnotada(datos, m) || pendientesSet().has(N.claveApuesta(m.id, m.pronostico))) return;
-  $('#volverTxt').textContent = `¿Apostaste ${m.pronostico} en Betano?`;
+  $('#volverTxt').textContent = `¿Apostaste ${m.pronostico} en ${N.nombreCasa(m)}?`;
   $('#volverBetano').setAttribute('data-id', m.id);
   $('#volverBetano').hidden = false;
   vibrar(10);
@@ -1215,7 +1216,7 @@ function init() {
 
   if (!DEMO) {   // copia guardada: se ve al instante mientras llega lo nuevo
     const g = leerJSON(K.ultimo);
-    if (g && g.d && g.d.v != null) { datos = g.d; ultimaCarga = g.t || 0; ultimoJSON = JSON.stringify(g.d) + '|'; renderSeguro(); }
+    if (g && g.d && g.d.v != null) { datos = g.d; N.fijarCasa(g.d); ultimaCarga = g.t || 0; ultimoJSON = JSON.stringify(g.d) + '|'; renderSeguro(); }
   }
   renderCorridas();
   leerHash();   // antes de cargar(): un link #hoja=… deja la hoja conectada para esta primera carga
