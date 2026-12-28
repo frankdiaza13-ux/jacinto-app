@@ -356,7 +356,7 @@ function htmlApuesta(a, hoyStr, ahoraMs) {
     `<div class="cifras">${cifras.join('')}</div>` +
     (meta.length ? `<div class="meta">${meta.join(' · ')}</div>` : '') +
     (res.length ? `<div class="resultado">${res.join(' · ')}</div>` : '') + aviso +
-    htmlLinks(a, !cerrada && !a.no_apostada && !(Date.parse(a.kickoff) <= (ahoraMs || Date.now()))) + cc + htmlPremium(a) + '</article>';
+    htmlLinks(a, !cerrada && !a.no_apostada && jugandoseAun(a.kickoff, ahoraMs)) + cc + htmlPremium(a) + '</article>';
 }
 
 // v2.1: cambiar la cuota de una apuesta a la que de verdad te dio la casa (solo para que la hoja cuadre con lo real)
@@ -532,6 +532,13 @@ function htmlPorQue(m, d) {
 }
 const normTxt = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 const GRACIA_MANUAL_MS = 10 * 60 * 1000;   // igual que el bot: hasta 10 min después del inicio
+// v2.8.3 (28-12, Frank): también apuesta con el partido EN MARCHA, así que el botón de la casa (y el "Copiar
+// apuesta") siguen saliendo después del inicio. Se esconden recién cuando el partido ya no puede estar jugándose.
+const EN_JUEGO_MS = 3 * 60 * 60 * 1000;    // inicio + 3 h: 90 min, entretiempo y descuento, con holgura de sobra
+function jugandoseAun(kickoff, ahoraMs) {
+  const ko = Date.parse(kickoff);
+  return isNaN(ko) || ko + EN_JUEGO_MS > (ahoraMs || Date.now());   // sin hora conocida, se muestra igual
+}
 /** ¿Se puede anotar como apuesta manual? (sin valor o sin cuotas, con pronóstico y antes del inicio) */
 function apostable(m, ahoraMs) {
   if (!m || !m.id || !m.pronostico || m.estado === 'APUESTA') return false;
@@ -578,7 +585,7 @@ function htmlMercados(d, filtro, ahoraMs, pendientes) {
       // v2.6: una sola fila con ¿Por qué?, los links cortos y el botón (abierto, el ¿Por qué? ocupa toda la fila)
       `<div class="m-fila"><details class="porque" data-k="m:${esc(m.id)}"><summary><span>¿Por qué?</span><span class="flecha" aria-hidden="true">›</span></summary>` +
       `<div class="pq">${htmlPorQue(m, d)}</div></details>` +
-      htmlLinks(m, !(Date.parse(m.kickoff) <= (ahoraMs || Date.now())), true) + accion + '</div></li>';
+      htmlLinks(m, jugandoseAun(m.kickoff, ahoraMs), true) + accion + '</div></li>';
   }).join('');
   return { filtro, chips, html: lista.length ? `<ul class="mercados">${filas}</ul>`
     : `<p class="vacio">${todos.length ? 'Nada en este filtro.' : 'Todavía no hay partidos revisados hoy.'}</p>` };
@@ -882,6 +889,7 @@ const api = { esc, num, miles, clp, clpCorto, pct, cuota, signoClase, horaChile,
   htmlHistorial, apostable, yaAnotada, claveApuesta, explicarMotivo, exigeEvProps, esLadoMas, evMinimoPara, pctTxt, htmlPorQue, apuestasActuales, htmlLista, htmlApuesta,
   ICONO_NIVEL, ico, cuotaEditable, infoCambioCuota, FS_BUSCAR, equiposDe, variantesEquipo, equiposFS, coincidencias, elegirPar, urlFlashscore, urlBusquedaFlashscore,
   midDeHtml, urlCompartidoFS, htmlLinks, urlCasa, urlBetano, nombreCasa, fijarCasa, fijarCasaDominio, textoApuesta,
+  jugandoseAun,
   racha, diasResultados, serieBanca, htmlSparkline, htmlAnillo, htmlCalendario, mesSumar, faseApuesta, htmlLinea, plural };
 raiz.JacintoNucleo = api;
 if (typeof module === 'object' && module.exports) module.exports = api;
