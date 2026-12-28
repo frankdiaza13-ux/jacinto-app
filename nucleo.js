@@ -826,12 +826,17 @@ const ICONO_AFUERA = '<svg class="ico" viewBox="0 0 24 24" width="14" height="14
 const BETANO_CL = 'https://www.betanosports.com/cuotas-de-partido/';
 let CASA_NOMBRE = '';            // nombre de la casa (lo manda el bot en parametros.casa)
 let CASA_DOMINIO = '';           // v2.8.1: la direccion de TU casa (Ajustes). Vacio = no se muestra el boton.
+let CASA_PREFIJO = '';           // v2.8.2: trozo fijo del camino, si tu casa lo usa (p.ej. "/es")
 /** v2.8.1 (28-12): 1xbet.com manda a su pagina de bloqueo (probado: 302 -> /es/block), asi que el link generico
     que entrega OddsPapi no sirve. El boton directo solo aparece si pones en Ajustes la direccion que SI te abre
     tu casa; entonces se arma con esa direccion y el codigo del partido. Betano sigue funcionando como antes. */
 function fijarCasaDominio(d) {
-  CASA_DOMINIO = String(d || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
-  return CASA_DOMINIO;
+  // v2.8.2: se acepta "1xlite-15988.pro" o "1xlite-15988.pro/es" (algunas casas cuelgan todo de un idioma).
+  const limpio = String(d || '').trim().replace(/^https?:\/\//i, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+  const corte = limpio.indexOf('/');
+  CASA_DOMINIO = (corte < 0 ? limpio : limpio.slice(0, corte)).toLowerCase();
+  CASA_PREFIJO = corte < 0 ? '' : limpio.slice(corte).replace(/\/+$/, '');
+  return CASA_DOMINIO + CASA_PREFIJO;
 }
 function nombreCasa(a) { return String((a && a.casa) || CASA_NOMBRE || 'tu casa').replace(/\s*\(estimada\)/i, ''); }
 function fijarCasa(d) { CASA_NOMBRE = String((d && d.parametros && d.parametros.casa) || ''); return CASA_NOMBRE; }
@@ -843,7 +848,7 @@ function urlCasa(a) {
   const esBetano = u && /(^|[.])betanosports[.]com$/i.test(u.hostname);
   if (CASA_DOMINIO && !esBetano) {            // tu direccion + el camino que manda la casa
     const camino = u ? u.pathname + u.search : (/^[0-9]{5,12}$/.test(id) ? '/line/' + id : '');
-    return camino ? 'https://' + CASA_DOMINIO + camino : null;
+    return camino ? 'https://' + CASA_DOMINIO + CASA_PREFIJO + camino : null;
   }
   if (esBetano) return u.href;
   if (u) return null;                         // sin tu direccion, el link generico cae en la pagina de bloqueo

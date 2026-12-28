@@ -1,5 +1,5 @@
 /* Jacinto: guarda la app para abrir sin señal. Nunca guarda Google Sheets ni GitHub (otro origen). */
-var VERSION = '2.8.1', CACHE = 'jacinto-v18';
+var VERSION = '2.8.2', CACHE = 'jacinto-v19';
 var CASCARA = ['./', './index.html', './app.css?v=' + VERSION, './nucleo.js?v=' + VERSION, './app.js?v=' + VERSION, './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './logo.svg',
   './logo-naranjo.svg', './logo-azul.svg'];
