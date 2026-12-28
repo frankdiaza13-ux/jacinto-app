@@ -369,6 +369,7 @@ dialog.hoja:not([open]) { display: none; }
 .lnk:active { transform: scale(.98); background: var(--surface-2); }
 .lnk.bt { border-color: var(--brand); color: var(--brand); }
 .lnk.bt .ico { color: var(--brand); }
+.lnk.cp { font-family: inherit; cursor: pointer; }   /* v2.8.1: "Copiar apuesta" es un <button> */
 .apuesta.noap .links { opacity: .6; }
 
 /* ============================================================ v2.7: más interactiva ============================================================ */

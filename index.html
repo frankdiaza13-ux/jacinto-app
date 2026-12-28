@@ -16,7 +16,7 @@
 <link rel="icon" type="image/svg+xml" href="logo.svg">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="app.css?v=2.8.0">
+<link rel="stylesheet" href="app.css?v=2.8.1">
 </head>
 <body class="sin-datos">
 <header class="topbar">
@@ -247,6 +247,12 @@
     </div>
     <p id="probarRes" class="nota" role="status"></p>
 
+    <label for="inCasaDominio">Dirección de tu casa de apuestas</label>
+    <input id="inCasaDominio" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url"
+           placeholder="1xbet.com">
+    <p class="nota">La dirección que SÍ te abre tu casa en este teléfono (sin https:// ni barras). Jacinto arma con
+      ella el botón «Apostar en…» de cada partido. Si la dejas vacía, en vez del botón sale «Copiar apuesta».</p>
+
     <label for="inSheet">Link de tu hoja de Google</label>
     <input id="inSheet" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url"
            placeholder="https://docs.google.com/spreadsheets/d/…">
@@ -277,7 +283,7 @@
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="nucleo.js?v=2.8.0" defer></script>
-<script src="app.js?v=2.8.0" defer></script>
+<script src="nucleo.js?v=2.8.1" defer></script>
+<script src="app.js?v=2.8.1" defer></script>
 </body>
 </html>

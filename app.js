@@ -2,11 +2,11 @@
    El token de GitHub queda solo en este teléfono (localStorage). */
 (function () {
 'use strict';
-const N = window.JacintoNucleo, VERSION = '2.8.0';
+const N = window.JacintoNucleo, VERSION = '2.8.1';
 // El ID de la hoja NO va en el código (el repo de la app es público y la hoja tiene los picks del VIP):
 // se pega una vez en Ajustes (link completo o solo el ID) o se abre la app con #hoja=<ID>; queda solo en el teléfono.
 const DEF = { owner: 'frankdiaza13-ux', repo: 'jacinto-bot', workflow: 'jacinto_cron.yml', branch: 'main', sheetId: '',
-  api: 'https://jacinto-premium.jacinto-bot.workers.dev' };   // v1.1: servidor premium (Cloudflare). Con token, los datos salen de ahí y la hoja puede ser privada.
+  api: 'https://jacinto-premium.jacinto-bot.workers.dev', casaDominio: '' };   // v2.8.1: la direccion de tu casa   // v1.1: servidor premium (Cloudflare). Con token, los datos salen de ahí y la hoja puede ser privada.
 const idHoja = (t) => { const s = String(t || '').trim(), m = s.match(/\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/); return m ? m[1] : s; };
 const K = { cfg: 'jacinto.cfg', tok: 'jacinto.token', ultimo: 'jacinto.ultimo', seg: 'jacinto.seguimiento', filtro: 'jacinto.filtro2',
   tab: 'jacinto.tab', tema: 'jacinto.tema' };
@@ -898,7 +898,8 @@ function leerHash() {
 }
 
 // ajustes
-const CAMPOS = { owner: '#inOwner', repo: '#inRepo', workflow: '#inWorkflow', branch: '#inBranch', sheetId: '#inSheet', api: '#inApi' };
+const CAMPOS = { owner: '#inOwner', repo: '#inRepo', workflow: '#inWorkflow', branch: '#inBranch', sheetId: '#inSheet', api: '#inApi',
+  casaDominio: '#inCasaDominio' };
 const enmascarar = (t) => (t.length > 16 ? t.slice(0, 11) + '…' + t.slice(-4) : '••••••');
 function cfgFormulario() {
   const c = {};
@@ -925,6 +926,7 @@ function abrirAjustes(nota) {
 function guardarAjustes() {
   const nuevo = $('#inToken').value.trim(), c = cfgFormulario(), antes = cfg();
   store.set(K.cfg, JSON.stringify(c));
+  N.fijarCasaDominio(c.casaDominio);        // v2.8.1: el boton directo usa tu direccion
   if (nuevo && !store.set(K.tok, nuevo)) toast('No se pudo guardar el token: este navegador bloquea el almacenamiento.', 8000);
   else if (nuevo && !/^(github_pat_|ghp_)/.test(nuevo)) toast('Guardado, pero ojo: ese texto no parece un token de GitHub (suelen empezar con github_pat_).', 7000);
   else toast('Ajustes guardados ✓');
@@ -1058,6 +1060,32 @@ function apuestaDeClave(k) {
   const l = N.apuestasActuales(datos);   // las mismas tarjetas que están en pantalla (incluye las por cerrar de días anteriores)
   return l.abiertas.concat(l.cerradas).filter((a) => a && N.claveApuesta(a.id, a.pronostico) === k)[0] || null;
 }
+// v2.8.1: copiar la apuesta al portapapeles (para buscarla a mano en la casa). Con respaldo si el navegador
+// no deja usar navigator.clipboard (pasa sin https o en vistas embebidas).
+function copiar(texto) {
+  const t = String(texto || '');
+  if (!t) return;
+  const avisar = (ok) => toast(ok ? 'Apuesta copiada ✓' : 'No se pudo copiar. Mantén apretado el texto para copiarlo.', ok ? 2500 : 6000);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(t).then(() => avisar(true), () => avisar(respaldoCopiar(t)));
+    return;
+  }
+  avisar(respaldoCopiar(t));
+}
+function respaldoCopiar(t) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = t;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:-1000px;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand && document.execCommand('copy');
+    document.body.removeChild(ta);
+    return !!ok;
+  } catch (e) { return false; }
+}
+
 // v2.7: al volver de tu casa (abierta desde "Partidos" en un partido que se puede anotar), se pregunta si la apostaste
 function marcarBetano(el) {
   const li = el.closest('.merc'), b = li && li.querySelector('.btn-apostar[data-apostar]');
@@ -1206,6 +1234,8 @@ function init() {
     if (e.target.closest('[data-hmas]')) { histDias += 7; renderHistorial(); }
     const bi = e.target.closest('[data-ir]');
     if (bi) irA(bi.getAttribute('data-ir'));
+    const cop = e.target.closest('[data-copiar]');
+    if (cop) copiar(cop.getAttribute('data-copiar'));
     const ba = e.target.closest('[data-apostar]');
     if (ba) abrirApostar(ba.getAttribute('data-apostar'));
     const bc = e.target.closest('[data-cc-id]');
@@ -1214,6 +1244,7 @@ function init() {
     if (bp && !DEMO) cambiarPremium(bp.getAttribute('data-premium'), bp.getAttribute('data-oculto') === '1', bp);
   });
 
+  N.fijarCasaDominio(cfg().casaDominio);     // v2.8.1
   if (!DEMO) {   // copia guardada: se ve al instante mientras llega lo nuevo
     const g = leerJSON(K.ultimo);
     if (g && g.d && g.d.v != null) { datos = g.d; N.fijarCasa(g.d); ultimaCarga = g.t || 0; ultimoJSON = JSON.stringify(g.d) + '|'; renderSeguro(); }

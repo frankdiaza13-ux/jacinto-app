@@ -813,6 +813,9 @@ const urlCompartidoFS = (mid) => 'https://www.flashscore.cl/r/?t=1&id=' + encode
 const urlBusquedaFlashscore = (partido) =>
   'https://www.google.com/search?q=' + encodeURIComponent(`${String(partido || '').trim()} flashscore`);
 /** Ícono simple de "abre afuera" (línea, del color del texto). */
+const ICONO_COPIAR = '<svg class="ico" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" ' +
+  'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/>' +
+  '<path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
 const ICONO_AFUERA = '<svg class="ico" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" ' +
   'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/>' +
   '<path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>';
@@ -822,17 +825,35 @@ const ICONO_AFUERA = '<svg class="ico" viewBox="0 0 24 24" width="14" height="14
     Android). Para cualquier otra casa se usa la URL tal cual. null si no hay ninguna (no se muestra el botón). */
 const BETANO_CL = 'https://www.betanosports.com/cuotas-de-partido/';
 let CASA_NOMBRE = '';            // nombre de la casa (lo manda el bot en parametros.casa)
+let CASA_DOMINIO = '';           // v2.8.1: la direccion de TU casa (Ajustes). Vacio = no se muestra el boton.
+/** v2.8.1 (28-12): 1xbet.com manda a su pagina de bloqueo (probado: 302 -> /es/block), asi que el link generico
+    que entrega OddsPapi no sirve. El boton directo solo aparece si pones en Ajustes la direccion que SI te abre
+    tu casa; entonces se arma con esa direccion y el codigo del partido. Betano sigue funcionando como antes. */
+function fijarCasaDominio(d) {
+  CASA_DOMINIO = String(d || '').trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
+  return CASA_DOMINIO;
+}
 function nombreCasa(a) { return String((a && a.casa) || CASA_NOMBRE || 'tu casa').replace(/\s*\(estimada\)/i, ''); }
 function fijarCasa(d) { CASA_NOMBRE = String((d && d.parametros && d.parametros.casa) || ''); return CASA_NOMBRE; }
 function urlCasa(a) {
   let u = null;
   try { u = new URL(String((a && (a.casa_url || a.betano)) || '')); } catch (e) { u = null; }
   if (u && u.protocol !== 'https:') u = null;
-  if (u && !/(^|[.])betanosports[.]com$/i.test(u.hostname)) return u.href;   // cualquier otra casa: la URL tal cual
-  if (u) return u.href;
   const id = String((a && (a.casa_id || a.betano_id)) || '').trim();
+  const esBetano = u && /(^|[.])betanosports[.]com$/i.test(u.hostname);
+  if (CASA_DOMINIO && !esBetano) {            // tu direccion + el camino que manda la casa
+    const camino = u ? u.pathname + u.search : (/^[0-9]{5,12}$/.test(id) ? '/line/' + id : '');
+    return camino ? 'https://' + CASA_DOMINIO + camino : null;
+  }
+  if (esBetano) return u.href;
+  if (u) return null;                         // sin tu direccion, el link generico cae en la pagina de bloqueo
   if (!/^[0-9]{5,12}$/.test(id)) return null;
   return BETANO_CL + 'partido/' + id + '/';
+}
+/** v2.8.1: el texto que se copia para buscar la apuesta a mano en tu casa. */
+function textoApuesta(a) {
+  if (!a) return '';
+  return [a.partido, a.pronostico, a.cuota ? 'cuota ' + cuota(a.cuota) : ''].filter(Boolean).join(' · ');
 }
 const urlBetano = urlCasa;       // nombre viejo (lo usan las pruebas)
 /** Links bajo un partido (apuesta o mercado): Flashscore siempre; tu casa solo si hay link y todavía se puede apostar. */
@@ -840,8 +861,13 @@ function htmlLinks(a, conCasa, corto) {
   if (!a || !a.partido) return '';
   const bt = conCasa ? urlCasa(a) : null;
   const casa = nombreCasa(a);
+  // v2.8.1: si no hay link directo, al menos se copia la apuesta para buscarla en la casa
+  const cp = conCasa && !bt && a.pronostico
+    ? `<button type="button" class="lnk cp" data-copiar="${esc(textoApuesta(a))}" aria-label="Copiar la apuesta para buscarla en ${esc(casa)}">${corto ? 'Copiar' : 'Copiar apuesta'} ${ICONO_COPIAR}</button>`
+    : '';
   return `<div class="links"><a class="lnk fs" href="${esc(urlBusquedaFlashscore(a.partido))}" target="_blank" rel="noopener" ` +
     `data-fs="${esc(a.partido)}" aria-label="Ver el partido en Flashscore">${corto ? 'Flashscore' : 'Ver en Flashscore'} ${ICONO_AFUERA}</a>` +
+    cp +
     (bt ? `<a class="lnk bt" href="${esc(bt)}" target="_blank" rel="noopener" aria-label="Apostar en ${esc(casa)}">${corto ? esc(casa) : 'Apostar en ' + esc(casa)} ${ICONO_AFUERA}</a>` : '') +
     '</div>';
 }
@@ -850,7 +876,7 @@ const api = { esc, num, miles, clp, clpCorto, pct, cuota, signoClase, horaChile,
   parseCSV, leerEstado, htmlHero, htmlMercados, htmlDias, htmlReglas, htmlProximas, htmlCorridas, estadoRun,
   htmlHistorial, apostable, yaAnotada, claveApuesta, explicarMotivo, exigeEvProps, esLadoMas, evMinimoPara, pctTxt, htmlPorQue, apuestasActuales, htmlLista, htmlApuesta,
   ICONO_NIVEL, ico, cuotaEditable, infoCambioCuota, FS_BUSCAR, equiposDe, variantesEquipo, equiposFS, coincidencias, elegirPar, urlFlashscore, urlBusquedaFlashscore,
-  midDeHtml, urlCompartidoFS, htmlLinks, urlCasa, urlBetano, nombreCasa, fijarCasa,
+  midDeHtml, urlCompartidoFS, htmlLinks, urlCasa, urlBetano, nombreCasa, fijarCasa, fijarCasaDominio, textoApuesta,
   racha, diasResultados, serieBanca, htmlSparkline, htmlAnillo, htmlCalendario, mesSumar, faseApuesta, htmlLinea, plural };
 raiz.JacintoNucleo = api;
 if (typeof module === 'object' && module.exports) module.exports = api;
